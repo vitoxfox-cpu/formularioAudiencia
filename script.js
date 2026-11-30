@@ -541,32 +541,54 @@ function onStatusChange() {
 function calcularScore(e, poloAudi, dataAudi) {
   var polos = e.polos
     .split(/[,;]/)
-    .map(function (s) {
-      return s.trim();
+    .map(function (polo) {
+      return polo.trim();
     })
     .filter(Boolean);
-  var poloBate = polos.some(function (p) {
-    return p.toUpperCase() === poloAudi.toUpperCase();
+
+  var poloBate = polos.some(function (polo) {
+    return polo.toUpperCase() === poloAudi.toUpperCase();
   });
 
-  var diaResult = verificarDiaBate(e.dias, dataAudi);
-  var diaBate = diaResult.ok;
-
-  var disponivel = e.disponibilidade.toUpperCase() === "DISPONÍVEL";
-
   if (!poloBate) {
-    return { tipo: "red", score: -999, motivo: "Polo não bate (atua em: " + (polos.join(", ") || "—") + ")" };
+    return {
+      tipo: "red",
+      score: -999,
+      motivo: "Polo não bate (atua em: " + (polos.join(", ") || "—") + ")"
+    };
   }
-  if (!diaBate) {
-    return { tipo: "red", score: -999, motivo: diaResult.motivo };
+
+  if (e.disponibilidade.toUpperCase() !== "DISPONÍVEL") {
+    return {
+      tipo: "red",
+      score: -999,
+      motivo: "Disponibilidade: " + e.disponibilidade
+    };
   }
-  if (!disponivel) {
-    return { tipo: "red", score: -999, motivo: "Disponibilidade: " + e.disponibilidade };
+
+  var diaResult = verificarDiaBate(e.dias, dataAudi);
+  var externo = isEntrevistadorCadExterno(e.tipo);
+
+  if (!diaResult.ok && !externo) {
+    return {
+      tipo: "red",
+      score: -999,
+      motivo: diaResult.motivo
+    };
   }
 
   var score = e.qtdCancelado - e.qtdMarcado - e.qtdRealizado;
+  var motivo = "";
 
-  return { tipo: "green", score: score, motivo: "" };
+  if (!diaResult.ok && externo) {
+    motivo = "Fora do dia habitual. É necessário negociar com o CAD-EXTERNO.";
+  }
+
+  return {
+    tipo: "green",
+    score: score,
+    motivo: motivo
+  };
 }
 
 function audienciasAgendadas(dataBR, polo) {
@@ -818,7 +840,7 @@ function atualizarSelectEntrevistador() {
       var x = verdes[i2];
       var o2 = document.createElement("option");
       o2.value = x.ent.nome;
-      o2.textContent = "✓ " + x.ent.nome + " — " + x.ent.qtdRealizado + "/" + x.ent.qtdCancelado + "/" + x.ent.qtdMarcado;
+      o2.textContent = (x.res.motivo ? "⚠ " : "✓ ") + x.ent.nome + " — " + x.ent.qtdRealizado + "/" + x.ent.qtdCancelado + "/" + x.ent.qtdMarcado;
       o2.style.color = "#2e7d32";
       o2.style.fontWeight = "600";
       sel.appendChild(o2);
@@ -1413,7 +1435,7 @@ function onEntrevistadorSelectChange() {
 
   if (dataISO && polo) {
     var res = calcularScore(e, polo, converterParaBR(dataISO));
-    if (res.tipo === "red") {
+    if (res.motivo) {
       div.textContent = "⚠️ " + res.motivo;
       div.classList.remove("hidden");
     } else {
