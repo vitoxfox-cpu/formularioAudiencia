@@ -719,7 +719,7 @@ function atualizarSelectEntrevistador() {
       var e = ordenados[i];
       var o = document.createElement("option");
       o.value = e.nome;
-      o.textContent = e.nome;
+      o.textContent = e.nome + " — " + e.qtdRealizado + "/" + e.qtdCancelado + "/" + e.qtdMarcado;
       sel.appendChild(o);
     }
   } else {
@@ -755,7 +755,7 @@ function atualizarSelectEntrevistador() {
       var x = verdes[i2];
       var o2 = document.createElement("option");
       o2.value = x.ent.nome;
-      o2.textContent = "✓ " + x.ent.nome;
+      o2.textContent = "✓ " + x.ent.nome + " — " + x.ent.qtdRealizado + "/" + x.ent.qtdCancelado + "/" + x.ent.qtdMarcado;
       o2.style.color = "#2e7d32";
       o2.style.fontWeight = "600";
       sel.appendChild(o2);
@@ -773,7 +773,7 @@ function atualizarSelectEntrevistador() {
       var x2 = restantes[i3];
       var o3 = document.createElement("option");
       o3.value = x2.ent.nome;
-      o3.textContent = (x2.res.tipo === "red" ? "⚠ " : "") + x2.ent.nome;
+      o3.textContent = (x2.res.tipo === "red" ? "⚠ " : "") + x2.ent.nome + " — " + x2.ent.qtdRealizado + "/" + x2.ent.qtdCancelado + "/" + x2.ent.qtdMarcado;
       if (x2.res.tipo === "red") o3.style.color = "#c62828";
       sel.appendChild(o3);
     }
@@ -1135,20 +1135,95 @@ async function carregarTudoInicial() {
         });
       }
 
+      var hojeHistorico = new Date();
+      hojeHistorico.setHours(0, 0, 0, 0);
+
+      // Volta seis meses, respeitando o último dia do mês.
+      var limiteHistorico = new Date(
+        hojeHistorico.getFullYear(),
+        hojeHistorico.getMonth() - 6,
+        1
+      );
+
+      var ultimoDiaDoMes = new Date(
+        limiteHistorico.getFullYear(),
+        limiteHistorico.getMonth() + 1,
+        0
+      ).getDate();
+
+      limiteHistorico.setDate(
+        Math.min(hojeHistorico.getDate(), ultimoDiaDoMes)
+      );
+
       for (var ie2 = 0; ie2 < entrevistadoresData.length; ie2++) {
         var e2 = entrevistadoresData[ie2];
+
         for (var ia2 = 0; ia2 < audienciasCache.length; ia2++) {
           var a2 = audienciasCache[ia2];
-          if (a2.entrevistador.indexOf(e2.nome) === -1) continue;
-          var s = a2.status.toUpperCase();
-          if (s === "CONFIRMADO") {
-            e2.qtdMarcado++;
-          } else if (s.indexOf("CANCELADO") === 0) {
+
+          var nomesAudiencia = a2.entrevistador
+            .split("/")
+            .map(function (nome) {
+              return nome.trim().toUpperCase();
+            });
+
+          if (nomesAudiencia.indexOf(e2.nome.trim().toUpperCase()) === -1) {
+            continue;
+          }
+
+          var partesData = a2.data.split("/");
+
+          if (
+            partesData.length !== 3 ||
+            !/^\d{1,2}$/.test(partesData[0]) ||
+            !/^\d{1,2}$/.test(partesData[1]) ||
+            !/^\d{4}$/.test(partesData[2])
+          ) {
+            console.warn("Data inválida na audiência:", a2.id, a2.data);
+            continue;
+          }
+
+          var dia = Number(partesData[0]);
+          var mes = Number(partesData[1]);
+          var ano = Number(partesData[2]);
+          var dataAudiencia = new Date(ano, mes - 1, dia);
+
+          if (
+            dataAudiencia.getFullYear() !== ano ||
+            dataAudiencia.getMonth() !== mes - 1 ||
+            dataAudiencia.getDate() !== dia
+          ) {
+            console.warn("Data inválida na audiência:", a2.id, a2.data);
+            continue;
+          }
+
+          var status = a2.status.trim().toUpperCase();
+          var dentroDoHistorico =
+            dataAudiencia >= limiteHistorico &&
+            dataAudiencia <= hojeHistorico;
+
+          if (
+            dentroDoHistorico &&
+            (
+              status.indexOf("CANCELADO") === 0 ||
+              status.indexOf("NÃO REALIZADO") === 0 ||
+              status.indexOf("NAO REALIZADO") === 0
+            )
+          ) {
             e2.qtdCancelado++;
-          } else if (s.indexOf("NÃO REALIZADO") === 0 || s.indexOf("NAO REALIZADO") === 0) {
-            e2.qtdCancelado++;
-          } else if (s === "REALIZADO") {
+          } else if (dentroDoHistorico && status === "REALIZADO") {
             e2.qtdRealizado++;
+          } else if (
+            dataAudiencia >= hojeHistorico &&
+            (
+              status === "PENDENTE" ||
+              status === "CONFIRMADO" ||
+              status === "CONVOCAR" ||
+              status.indexOf("ENVIAR CONFIRMAÇÃO") === 0 ||
+              status.indexOf("ENVIAR CONFIRMACAO") === 0
+            )
+          ) {
+            e2.qtdMarcado++;
           }
         }
       }
