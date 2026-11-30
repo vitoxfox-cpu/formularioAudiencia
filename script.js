@@ -564,13 +564,7 @@ function calcularScore(e, poloAudi, dataAudi) {
     return { tipo: "red", score: -999, motivo: "Disponibilidade: " + e.disponibilidade };
   }
 
-  var score = 0;
-  score += Math.min(e.qtdCancelado * 10, 30);
-  score -= e.qtdMarcado * 4;
-  score -= e.qtdRealizado * 2;
-
-  if (e.tipo === "INTERNO" || e.tipo === "RESIDENTE") score += 10;
-  if (e.prioridade === "OBRIGATÓRIO") score += 5;
+  var score = e.qtdCancelado - e.qtdMarcado - e.qtdRealizado;
 
   return { tipo: "green", score: score, motivo: "" };
 }
@@ -605,6 +599,7 @@ function motivoDataIndisponivel(dataISO) {
 function tipoDiaCalendario(dataISO, polo) {
   if (!dadosCalendarioCarregados || !polo || motivoDataIndisponivel(dataISO)) return "indisponivel";
   var dataBR = converterParaBR(dataISO);
+  if (audienciasAgendadas(dataBR, polo).length > 0) return "agendado";
   var internoDisponivel = entrevistadoresData.some(function (e) {
     var tipo = e.tipo.trim().toUpperCase();
     return (tipo === "INTERNO" || tipo === "RESIDENTE") && calcularScore(e, polo, dataBR).tipo === "green";
@@ -630,7 +625,8 @@ function renderizarCalendario() {
     var iso = ano + "-" + pad2(mes + 1) + "-" + pad2(dia);
     var tipo = tipoDiaCalendario(iso, polo);
     var quantidade = polo ? audienciasAgendadas(converterParaBR(iso), polo).length : 0;
-    var descricao = tipo === "disponivel" ? "Interno ou residente disponível" :
+    var descricao = tipo === "agendado" ? "Há audiências neste dia" :
+      tipo === "disponivel" ? "Interno ou residente disponível" :
       tipo === "negociavel" ? "Negociável com CAD-EXTERNO" :
       (!dadosCalendarioCarregados ? "Dados do calendário não carregados" :
         (!polo ? "Selecione um polo" : motivoDataIndisponivel(iso)));
@@ -659,42 +655,92 @@ function renderizarAudienciasDoDia() {
   var area = document.getElementById("audienciasDoDia");
   var data = document.getElementById("dataInput").value;
   var polo = document.getElementById("poloSelect").value;
+
   area.textContent = "";
+
   if (!data || !polo || !dadosCalendarioCarregados) return;
+
   var audiencias = audienciasAgendadas(converterParaBR(data), polo);
+
   var titulo = document.createElement("strong");
   titulo.textContent = "Audiências em " + converterParaBR(data) + ":";
   area.appendChild(titulo);
-  if (!audiencias.length) {
+
+  if (audiencias.length === 0) {
     var vazio = document.createElement("p");
     vazio.textContent = "Nenhuma audiência agendada.";
     area.appendChild(vazio);
     return;
   }
+
+  var rolagem = document.createElement("div");
+  rolagem.className = "audiencias-tabela";
+  rolagem.setAttribute("tabindex", "0");
+  rolagem.setAttribute("role", "region");
+  rolagem.setAttribute("aria-label", "Audiências agendadas no dia");
+
   var tabela = document.createElement("table");
   var cabecalho = document.createElement("tr");
-  ["Horário ocupado", "Entrevistador"].forEach(function (texto) {
+
+  ["Processo", "Horário", "Entrevistador"].forEach(function (texto) {
     var th = document.createElement("th");
     th.scope = "col";
     th.textContent = texto;
     cabecalho.appendChild(th);
   });
+
   tabela.appendChild(cabecalho);
-  audiencias.forEach(function (a) {
+
+  audiencias.forEach(function (audiencia) {
     var linha = document.createElement("tr");
-    var hora = document.createElement("td");
-    hora.textContent = a.hora;
-    var nomes = document.createElement("td");
-    nomes.textContent = a.entrevistador.split("/").map(function (nome) {
-      nome = nome.trim();
-      var e = entrevistadoresData.find(function (item) { return item.nome === nome; });
-      return nome + " - " + (e ? e.tipo : "TIPO NÃO CADASTRADO");
-    }).join(", ");
-    linha.appendChild(hora);
-    linha.appendChild(nomes);
+
+    var processo = document.createElement("td");
+    processo.textContent = audiencia.processo || "Não informado";
+
+    var horario = document.createElement("td");
+    horario.textContent = audiencia.hora || "Não informado";
+
+    var entrevistadores = document.createElement("td");
+    var nomes = audiencia.entrevistador.split("/").map(function (nome) {
+      return nome.trim();
+    }).filter(Boolean);
+
+    if (nomes.length === 0) {
+      entrevistadores.textContent = "Não informado";
+    }
+
+    nomes.forEach(function (nome) {
+      var cadastro = entrevistadoresData.find(function (item) {
+        return item.nome.trim().toUpperCase() === nome.toUpperCase();
+      });
+
+      var tipo = cadastro ? cadastro.tipo.trim() : "TIPO NÃO CADASTRADO";
+      var destaque = document.createElement("div");
+
+      destaque.className = "audiencia-entrevistador";
+
+      if (cadastro) {
+        var tipoNormalizado = tipo.toUpperCase();
+
+        if (tipoNormalizado === "INTERNO" || tipoNormalizado === "RESIDENTE") {
+          destaque.classList.add("entrevistador-interno");
+        } else if (isEntrevistadorCadExterno(tipo)) {
+          destaque.classList.add("entrevistador-externo");
+        }
+      }
+
+      destaque.textContent = nome + " — " + tipo;
+      entrevistadores.appendChild(destaque);
+    });
+
+    linha.appendChild(processo);
+    linha.appendChild(horario);
+    linha.appendChild(entrevistadores);
     tabela.appendChild(linha);
   });
-  area.appendChild(tabela);
+
+  rolagem.appendChild(tabela);
+  area.appendChild(rolagem);
 }
 
 function atualizarSelectEntrevistador() {
@@ -733,9 +779,26 @@ function atualizarSelectEntrevistador() {
         return x.res.tipo === "green";
       })
       .sort(function (a, b) {
-        return b.res.score - a.res.score;
-      })
-      .slice(0, 5);
+        function prioridadeTipo(entrevistador) {
+          var tipo = entrevistador.tipo.trim().toUpperCase();
+
+          if (tipo === "INTERNO") return 0;
+          if (tipo === "RESIDENTE") return 1;
+          if (isEntrevistadorCadExterno(tipo)) return 2;
+
+          return 3;
+        }
+
+        var diferencaTipo = prioridadeTipo(a.ent) - prioridadeTipo(b.ent);
+
+        if (diferencaTipo !== 0) return diferencaTipo;
+
+        var diferencaScore = b.res.score - a.res.score;
+
+        if (diferencaScore !== 0) return diferencaScore;
+
+        return a.ent.nome.localeCompare(b.ent.nome, "pt-BR");
+      });
 
     var idsVerdes = new Set(
       verdes.map(function (x) {

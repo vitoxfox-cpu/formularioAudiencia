@@ -103,6 +103,7 @@ textarea { resize: vertical; min-height: 60px; }
 .calendario-semana { font-size: 11px; font-weight: 600; margin-bottom: 4px; }
 .calendario-dia { min-height: 34px; padding: 2px; border: 1px solid transparent; border-radius: 4px; font: inherit; font-size: 12px; cursor: pointer; }
 .calendario-dia.disponivel { background: #dcedc8; color: #1b5e20; }
+.calendario-dia.agendado { background: #fff3b0; color: #704d00; }
 .calendario-dia.negociavel { background: #dbeafe; color: #0d47a1; }
 .calendario-dia.indisponivel { background: transparent; color: #777; cursor: not-allowed; }
 .calendario-dia.selecionado { border: 2px solid #1a237e; font-weight: 700; }
@@ -112,6 +113,32 @@ textarea { resize: vertical; min-height: 60px; }
 .audiencias-dia table { width: 100%; border-collapse: collapse; margin-top: 4px; }
 .audiencias-dia th, .audiencias-dia td { border-bottom: 1px solid #ddd; padding: 5px 3px; text-align: left; vertical-align: top; }
 .audiencias-dia td:first-child { white-space: nowrap; }
+
+.audiencias-tabela {
+  max-height: 180px;
+  overflow: auto;
+  margin-top: 4px;
+}
+
+.audiencias-tabela table {
+  min-width: 440px;
+}
+
+.audiencia-entrevistador {
+  margin-bottom: 4px;
+  padding: 3px 5px;
+  border-radius: 4px;
+}
+
+.entrevistador-interno {
+  background: #dcedc8;
+  color: #1b5e20;
+}
+
+.entrevistador-externo {
+  background: #dbeafe;
+  color: #0d47a1;
+}
 
 .checkbox-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .checkbox-row.wrap { flex-wrap: wrap; }
