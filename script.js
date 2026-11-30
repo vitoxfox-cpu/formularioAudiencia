@@ -101,7 +101,7 @@ function configurarListenersAudiencia() {
   timeInput.addEventListener("input", function () {
     timeInput.value = formatarHoraInput(timeInput.value);
     atualizarPreview();
-    atualizarEstadoBotao();
+    onEntrevistadorSelectChange();
   });
 
   var dataInput = document.getElementById("dataInput");
@@ -1405,14 +1405,230 @@ function onDataOuPoloChange() {
   atualizarEstadoBotao();
 }
 
+function verificarConflitosEntrevistador(nome, dataBR, polo, horaInformada, audiencias) {
+  var resultado = {
+    polos: [],
+    horarios: [],
+    horariosInvalidos: []
+  };
+
+  var intervaloNovo = calcularIntervalo(horaInformada);
+  var inicioNovo = null;
+
+  if (intervaloNovo) {
+    var partesInicio = intervaloNovo.split("/")[0].split(":");
+    inicioNovo = Number(partesInicio[0]) * 60 + Number(partesInicio[1]);
+  }
+
+  (audiencias || audienciasCache).forEach(function (audiencia) {
+    if (
+      modoEdicaoAudiencia &&
+      audienciaEmEdicao &&
+      audiencia.id === audienciaEmEdicao.id
+    ) {
+      return;
+    }
+
+    var status = audiencia.status.trim().toUpperCase();
+
+    if (
+      status.indexOf("CANCELADO") === 0 ||
+      status.indexOf("NÃO REALIZADO") === 0 ||
+      status.indexOf("NAO REALIZADO") === 0
+    ) {
+      return;
+    }
+
+    if (audiencia.data !== dataBR) return;
+
+    var nomes = audiencia.entrevistador.split("/").map(function (item) {
+      return item.trim().toUpperCase();
+    });
+
+    if (nomes.indexOf(nome.trim().toUpperCase()) === -1) return;
+
+    if (audiencia.polo.trim().toUpperCase() !== polo.trim().toUpperCase()) {
+      resultado.polos.push(audiencia.polo);
+    }
+
+    if (inicioNovo === null) return;
+
+    var partesHora = audiencia.hora.trim().match(
+      /^(\d{2}):(\d{2})\s*\/\s*(\d{2}):(\d{2})$/
+    );
+
+    if (
+      !partesHora ||
+      Number(partesHora[1]) > 23 ||
+      Number(partesHora[2]) > 59 ||
+      Number(partesHora[3]) > 23 ||
+      Number(partesHora[4]) > 59
+    ) {
+      resultado.horariosInvalidos.push(audiencia.id);
+      return;
+    }
+
+    var inicioExistente =
+      Number(partesHora[1]) * 60 + Number(partesHora[2]);
+
+    if (Math.abs(inicioNovo - inicioExistente) < 120) {
+      resultado.horarios.push(audiencia.hora);
+    }
+  });
+
+  return resultado;
+}
+
+async function validarAlocacaoAntesDeSalvar(context, sheet, dataBR, polo, hora) {
+  var rangeAudiencias = sheet.tables.getItem("Solicitacoes").getRange();
+  var rangeEntrevistadores = context.workbook.worksheets
+    .getItem("CADASTROS")
+    .getRange("A2:J1000");
+
+  rangeAudiencias.load("values, text");
+  rangeEntrevistadores.load("values");
+  await context.sync();
+
+  var audienciasAtualizadas = [];
+
+  for (var i = 1; i < rangeAudiencias.values.length; i++) {
+    var linha = rangeAudiencias.values[i];
+    var id = String(linha[0] || "").trim();
+
+    if (!id) continue;
+
+    var data = normalizarDataBR(linha[3]);
+
+    if (!data && rangeAudiencias.text[i]) {
+      data = normalizarDataBR(rangeAudiencias.text[i][3]);
+    }
+
+    audienciasAtualizadas.push({
+      id: id,
+      data: data,
+      hora: String(linha[4] || "").trim(),
+      polo: String(linha[5] || "").trim(),
+      entrevistador: String(linha[13] || "").trim(),
+      status: String(linha[15] || "").trim()
+    });
+  }
+
+  var avisosHorario = [];
+  var avisosNegociacao = [];
+
+  for (var j = 0; j < entrevistadoresSelecionadosAudiencia.length; j++) {
+    var nome = entrevistadoresSelecionadosAudiencia[j];
+
+    var cadastro = rangeEntrevistadores.values.find(function (linha) {
+      return String(linha[0] || "").trim().toUpperCase() ===
+        nome.trim().toUpperCase();
+    });
+
+    if (!cadastro) {
+      exibirMensagem(
+        "Entrevistador não encontrado no cadastro: " + nome + ".",
+        "erro"
+      );
+      return false;
+    }
+
+    var disponibilidade = String(cadastro[4] || "").trim();
+
+    if (disponibilidade === "Entrevistador disponível") {
+      disponibilidade = "DISPONÍVEL";
+    } else if (disponibilidade === "Entrevistador não disponível") {
+      disponibilidade = "INATIVO";
+    }
+
+    var entrevistador = {
+      nome: nome,
+      tipo: String(cadastro[2] || "").trim(),
+      disponibilidade: disponibilidade,
+      polos: String(cadastro[7] || "").trim(),
+      dias: String(cadastro[8] || "").trim(),
+      qtdCancelado: 0,
+      qtdMarcado: 0,
+      qtdRealizado: 0
+    };
+
+    var avaliacao = calcularScore(entrevistador, polo, dataBR);
+
+    if (avaliacao.tipo === "red") {
+      exibirMensagem(nome + ": " + avaliacao.motivo, "erro");
+      return false;
+    }
+
+    if (avaliacao.motivo) {
+      avisosNegociacao.push(nome + ": " + avaliacao.motivo);
+    }
+
+    var conflitos = verificarConflitosEntrevistador(
+      nome,
+      dataBR,
+      polo,
+      hora,
+      audienciasAtualizadas
+    );
+
+    if (conflitos.polos.length > 0) {
+      exibirMensagem(
+        "Conflito de polos para " + nome + ": " +
+        conflitos.polos.join(", ") + ".",
+        "erro"
+      );
+      return false;
+    }
+
+    if (conflitos.horariosInvalidos.length > 0) {
+      exibirMensagem(
+        "Não foi possível verificar o horário das audiências de ID: " +
+        conflitos.horariosInvalidos.join(", ") +
+        ". Confira os dados na planilha.",
+        "erro"
+      );
+      return false;
+    }
+
+    if (conflitos.horarios.length > 0) {
+      avisosHorario.push(
+        nome + ": " + conflitos.horarios.join(", ")
+      );
+    }
+  }
+
+  var avisos = [];
+
+  if (avisosHorario.length > 0) {
+    avisos.push(
+      "Conflito de horários:\n" + avisosHorario.join("\n")
+    );
+  }
+
+  if (avisosNegociacao.length > 0) {
+    avisos.push(
+      "Negociação necessária:\n" + avisosNegociacao.join("\n")
+    );
+  }
+
+  if (avisos.length > 0) {
+    return window.confirm(
+      avisos.join("\n\n") + "\n\nDeseja continuar?"
+    );
+  }
+
+  return true;
+}
+
 function onEntrevistadorSelectChange() {
   var sel = document.getElementById("entrevistadorSelect");
   var email = document.getElementById("entrevistadorEmailDisplay");
   var extra = document.getElementById("entrevistadorExtraDisplay");
   var div = document.getElementById("entrevistadorDivergencia");
+
   if (!sel || !email || !extra || !div) return;
 
   var nome = sel.value;
+
   if (!nome) {
     email.value = "";
     extra.value = "";
@@ -1422,29 +1638,64 @@ function onEntrevistadorSelectChange() {
     return;
   }
 
-  var e = entrevistadoresData.find(function (x) {
-    return x.nome === nome;
+  var entrevistador = entrevistadoresData.find(function (item) {
+    return item.nome === nome;
   });
-  if (!e) return;
 
-  email.value = e.email;
-  extra.value = e.tipo + " · " + e.disponibilidade + " · " + e.polos;
+  if (!entrevistador) {
+    div.textContent = "⚠️ Entrevistador não encontrado no cadastro.";
+    div.classList.remove("hidden");
+    return;
+  }
+
+  email.value = entrevistador.email;
+  extra.value =
+    entrevistador.tipo + " · " +
+    entrevistador.disponibilidade + " · " +
+    entrevistador.polos;
 
   var dataISO = document.getElementById("dataInput").value;
   var polo = document.getElementById("poloSelect").value;
+  var hora = document.getElementById("timeInput").value;
+  var avisos = [];
 
   if (dataISO && polo) {
-    var res = calcularScore(e, polo, converterParaBR(dataISO));
-    if (res.motivo) {
-      div.textContent = "⚠️ " + res.motivo;
-      div.classList.remove("hidden");
-    } else {
-      div.classList.add("hidden");
-      div.textContent = "";
+    var dataBR = converterParaBR(dataISO);
+    var avaliacao = calcularScore(entrevistador, polo, dataBR);
+    var conflitos = verificarConflitosEntrevistador(nome, dataBR, polo, hora);
+
+    if (avaliacao.motivo) {
+      avisos.push(avaliacao.motivo);
     }
+
+    if (conflitos.polos.length > 0) {
+      avisos.push(
+        "Conflito de polos: já há audiência em " +
+        conflitos.polos.join(", ") + "."
+      );
+    }
+
+    if (conflitos.horarios.length > 0) {
+      avisos.push(
+        "Conflito de horários: menos de duas horas entre os inícios. " +
+        "Horário(s) existente(s): " + conflitos.horarios.join(", ") + "."
+      );
+    }
+
+    if (conflitos.horariosInvalidos.length > 0) {
+      avisos.push(
+        "Não foi possível verificar o horário das audiências de ID: " +
+        conflitos.horariosInvalidos.join(", ") + ". Confira na planilha."
+      );
+    }
+  }
+
+  if (avisos.length > 0) {
+    div.textContent = "⚠️ " + avisos.join(" ");
+    div.classList.remove("hidden");
   } else {
-    div.classList.add("hidden");
     div.textContent = "";
+    div.classList.add("hidden");
   }
 
   atualizarEstadoBotao();
@@ -2024,6 +2275,44 @@ function onAddEntrevistadorClick() {
     exibirMensagem("Este entrevistador já está na lista.", "erro");
     return;
   }
+
+  var dataISO = document.getElementById("dataInput").value;
+  var polo = document.getElementById("poloSelect").value;
+  var hora = document.getElementById("timeInput").value;
+
+  if (!dataISO || !polo) {
+    exibirMensagem("Selecione o polo e a data antes de adicionar.", "erro");
+    return;
+  }
+
+  var entrevistador = entrevistadoresData.find(function (item) {
+    return item.nome === nome;
+  });
+
+  if (!entrevistador) {
+    exibirMensagem("Entrevistador não encontrado no cadastro.", "erro");
+    return;
+  }
+
+  var dataBR = converterParaBR(dataISO);
+  var avaliacao = calcularScore(entrevistador, polo, dataBR);
+
+  if (avaliacao.tipo === "red") {
+    exibirMensagem("Não é possível adicionar: " + avaliacao.motivo, "erro");
+    return;
+  }
+
+  var conflitos = verificarConflitosEntrevistador(nome, dataBR, polo, hora);
+
+  if (conflitos.polos.length > 0) {
+    exibirMensagem(
+      "Conflito de polos: este entrevistador já possui audiência em " +
+      conflitos.polos.join(", ") + ".",
+      "erro"
+    );
+    return;
+  }
+
   entrevistadoresSelecionadosAudiencia.push(nome);
   renderizarChipsEntrevistadores();
   sel.value = "";
@@ -2716,6 +3005,18 @@ async function salvarData() {
         return;
       }
 
+      if (
+        !(await validarAlocacaoAntesDeSalvar(
+          context,
+          sheet,
+          dataFormatada,
+          poloSelecionado,
+          timeInput.value
+        ))
+      ) {
+        return;
+      }
+
       if (await processoJaExiste(context, sheet, digitos, null)) {
         exibirMensagem("Este processo já está cadastrado.", "erro");
         if (erroProcessoDiv) {
@@ -3139,6 +3440,53 @@ async function salvarAudienciaEdicao() {
       if (dataAlterada && diasNaoUteis.indexOf(dataFormatada) !== -1) {
         renderizarCalendario();
         exibirMensagem("A data " + dataFormatada + " é feriado ou recesso.", "erro");
+        return;
+      }
+
+      var statusAnterior = audienciaEmEdicao.status.trim().toUpperCase();
+
+      var anteriorDesmarcada =
+        statusAnterior.indexOf("CANCELADO") === 0 ||
+        statusAnterior.indexOf("NÃO REALIZADO") === 0 ||
+        statusAnterior.indexOf("NAO REALIZADO") === 0;
+
+      var novaDesmarcada =
+        statusObj.tipo === "CANCELADO" ||
+        statusObj.tipo === "NÃO REALIZADO";
+
+      var nomesAnteriores = audienciaEmEdicao.entrevistador
+        .split("/")
+        .map(function (nome) {
+          return nome.trim().toUpperCase();
+        })
+        .filter(Boolean)
+        .sort()
+        .join("/");
+
+      var nomesAtuais = entrevistadoresSelecionadosAudiencia
+        .map(function (nome) {
+          return nome.trim().toUpperCase();
+        })
+        .sort()
+        .join("/");
+
+      var alocacaoAlterada =
+        dataFormatada !== audienciaEmEdicao.data ||
+        poloSelecionado.trim().toUpperCase() !== audienciaEmEdicao.polo.trim().toUpperCase() ||
+        intervalo !== audienciaEmEdicao.hora.trim() ||
+        nomesAtuais !== nomesAnteriores;
+
+      if (
+        !novaDesmarcada &&
+        (alocacaoAlterada || anteriorDesmarcada) &&
+        !(await validarAlocacaoAntesDeSalvar(
+          context,
+          sheet,
+          dataFormatada,
+          poloSelecionado,
+          timeInput.value
+        ))
+      ) {
         return;
       }
 
