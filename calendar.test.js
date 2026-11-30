@@ -3,10 +3,11 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const vm = require("node:vm");
 
-function carregarScript() {
+function carregarScript(documentMock) {
   const contexto = {
     window: { addEventListener() {} },
     Office: { onReady() {} },
+    document: documentMock,
     console,
   };
   vm.createContext(contexto);
@@ -57,4 +58,75 @@ test("contagem considera apenas audiências agendadas no polo e na data", () => 
   const audiencias = app.audienciasAgendadas("05/01/2099", "A");
   assert.equal(audiencias.length, 2);
   assert.equal(audiencias[0].hora, "13:00/14:00");
+});
+
+test("seleciona automaticamente o melhor candidato elegível e evita duplicá-lo", () => {
+  const options = [];
+  let selectedValue = "";
+  const select = {
+    get options() {
+      return options;
+    },
+    get value() {
+      return selectedValue;
+    },
+    set value(value) {
+      selectedValue = options.some((option) => option.value === value) ? value : "";
+    },
+    set innerHTML(value) {
+      if (value === "") {
+        options.length = 0;
+        selectedValue = "";
+      }
+    },
+    appendChild(option) {
+      options.push(option);
+      if (options.length === 1) selectedValue = option.value;
+    },
+  };
+  const elements = {
+    entrevistadorSelect: select,
+    dataInput: { value: "2099-01-05" },
+    poloSelect: { value: "A" },
+    timeInput: { value: "" },
+  };
+  const app = carregarScript({
+    getElementById(id) {
+      return elements[id];
+    },
+    createElement() {
+      return { style: {} };
+    },
+  });
+
+  app.entrevistadoresData = [
+    {
+      nome: "Marina", tipo: "INTERNO", disponibilidade: "DISPONÍVEL",
+      polos: "A", dias: "Segunda", qtdCancelado: 0, qtdMarcado: 0, qtdRealizado: 0,
+    },
+    {
+      nome: "Ana", tipo: "INTERNO", disponibilidade: "DISPONÍVEL",
+      polos: "A", dias: "Segunda", qtdCancelado: 0, qtdMarcado: 4, qtdRealizado: 0,
+    },
+    {
+      nome: "Bruno", tipo: "RESIDENTE", disponibilidade: "DISPONÍVEL",
+      polos: "A", dias: "Segunda", qtdCancelado: 20, qtdMarcado: 0, qtdRealizado: 0,
+    },
+  ];
+
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Marina");
+
+  app.entrevistadoresSelecionadosAudiencia = ["Marina"];
+  app.audienciasCache = [{
+    id: "1",
+    data: "05/01/2099",
+    hora: "13:00/14:00",
+    polo: "B",
+    entrevistador: "Marina",
+    status: "CONFIRMADO",
+  }];
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Ana");
 });

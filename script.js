@@ -870,6 +870,26 @@ function atualizarSelectEntrevistador() {
     });
     if (ainda) sel.value = valorAtual;
   }
+
+  if (!sel.value && dataISO && polo && verdes && verdes.length > 0) {
+    var proximoIndicado = verdes.find(function (item) {
+      if (entrevistadoresSelecionadosAudiencia.indexOf(item.ent.nome) !== -1) return false;
+
+      var conflitos = verificarConflitosEntrevistador(
+        item.ent.nome,
+        dataBR,
+        polo,
+        document.getElementById("timeInput").value
+      );
+
+      return conflitos.polos.length === 0;
+    });
+
+    if (proximoIndicado) {
+      sel.value = proximoIndicado.ent.nome;
+      onEntrevistadorSelectChange();
+    }
+  }
 }
 
 // ============================================================
