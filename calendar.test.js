@@ -60,7 +60,7 @@ test("contagem considera apenas audiências agendadas no polo e na data", () => 
   assert.equal(audiencias[0].hora, "13:00/14:00");
 });
 
-test("seleciona automaticamente o melhor candidato elegível e evita duplicá-lo", () => {
+test("recomenda encaixe no dia e equilibra a carga entre candidatos", () => {
   const options = [];
   let selectedValue = "";
   const select = {
@@ -88,7 +88,7 @@ test("seleciona automaticamente o melhor candidato elegível e evita duplicá-lo
     entrevistadorSelect: select,
     dataInput: { value: "2099-01-05" },
     poloSelect: { value: "A" },
-    timeInput: { value: "" },
+    timeInput: { value: "16:00" },
   };
   const app = carregarScript({
     getElementById(id) {
@@ -112,21 +112,85 @@ test("seleciona automaticamente o melhor candidato elegível e evita duplicá-lo
       nome: "Bruno", tipo: "RESIDENTE", disponibilidade: "DISPONÍVEL",
       polos: "A", dias: "Segunda", qtdCancelado: 20, qtdMarcado: 0, qtdRealizado: 0,
     },
+    {
+      nome: "Victor", tipo: "CAD-EXTERNO", disponibilidade: "DISPONÍVEL",
+      polos: "A", dias: "Segunda", qtdCancelado: 3, qtdMarcado: 4, qtdRealizado: 8,
+    },
+    {
+      nome: "Melissa", tipo: "CAD-EXTERNO", disponibilidade: "DISPONÍVEL",
+      polos: "A", dias: "Segunda", qtdCancelado: 1, qtdMarcado: 5, qtdRealizado: 8,
+    },
   ];
 
   app.atualizarSelectEntrevistador();
   assert.equal(select.value, "Marina");
 
-  app.entrevistadoresSelecionadosAudiencia = ["Marina"];
   app.audienciasCache = [{
     id: "1",
     data: "05/01/2099",
     hora: "13:00/14:00",
-    polo: "B",
-    entrevistador: "Marina",
+    polo: "A",
+    entrevistador: "Victor/Melissa",
     status: "CONFIRMADO",
   }];
   select.value = "";
   app.atualizarSelectEntrevistador();
-  assert.equal(select.value, "Ana");
+  assert.equal(select.value, "Victor");
+
+  elements.timeInput.value = "15:59";
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Marina");
+
+  elements.timeInput.value = "16:00";
+  app.audienciasCache.push({
+    id: "2", data: "05/01/2099", hora: "09:00/10:00", polo: "B",
+    entrevistador: "Victor", status: "CONFIRMADO",
+  });
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Melissa");
+
+  app.entrevistadoresSelecionadosAudiencia = ["Melissa"];
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Marina");
+
+  app.entrevistadoresSelecionadosAudiencia = [];
+  app.audienciasCache = [];
+  app.entrevistadoresData = [
+    { nome: "Victor", qtdRealizado: 8, qtdCancelado: 3, qtdMarcado: 4 },
+    { nome: "Marina", qtdRealizado: 2, qtdCancelado: 2, qtdMarcado: 3 },
+    { nome: "Gustavo", qtdRealizado: 5, qtdCancelado: 1, qtdMarcado: 5 },
+    { nome: "Melissa", qtdRealizado: 8, qtdCancelado: 1, qtdMarcado: 5 },
+  ].map((e) => Object.assign(e, {
+    tipo: "INTERNO", disponibilidade: "DISPONÍVEL", polos: "A", dias: "Segunda",
+  }));
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Marina");
+
+  app.entrevistadoresData[0].qtdRealizado = 2;
+  app.entrevistadoresData[0].qtdMarcado = 3;
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Victor");
+});
+
+test("avisos de auditoria diferenciam falha de log e autor desconhecido", () => {
+  const app = carregarScript();
+  assert.equal(app.avisoAuditoria("Marina (m@example.com)", true), "");
+  assert.match(app.avisoAuditoria("Marina (m@example.com)", false), /log completo/);
+  assert.match(app.avisoAuditoria("Desconhecido ()", true), /identificar o autor/);
+});
+
+test("aba de log inexistente ou erro de sincronização produz falha explícita", async () => {
+  const app = carregarScript();
+  const context = {
+    workbook: { worksheets: { getItemOrNullObject: () => ({ isNullObject: true }) } },
+    sync: async () => {},
+  };
+  assert.equal(await app.registrarLog(context, "CRIAR", "Audiência", "1", "A", "B"), false);
+  context.sync = async () => { throw new Error("Falha de conexão"); };
+  assert.equal(await app.registrarLog(context, "CRIAR", "Audiência", "1", "A", "B"), false);
 });

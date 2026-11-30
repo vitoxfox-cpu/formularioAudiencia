@@ -101,6 +101,8 @@ function configurarListenersAudiencia() {
   timeInput.addEventListener("input", function () {
     timeInput.value = formatarHoraInput(timeInput.value);
     atualizarPreview();
+    document.getElementById("entrevistadorSelect").value = "";
+    atualizarSelectEntrevistador();
     onEntrevistadorSelectChange();
   });
 
@@ -577,7 +579,7 @@ function calcularScore(e, poloAudi, dataAudi) {
     };
   }
 
-  var score = e.qtdCancelado - e.qtdMarcado - e.qtdRealizado;
+  var score = -(e.qtdMarcado + e.qtdRealizado);
   var motivo = "";
 
   if (!diaResult.ok && externo) {
@@ -792,8 +794,24 @@ function atualizarSelectEntrevistador() {
     }
   } else {
     var dataBR = converterParaBR(dataISO);
+    var hora = document.getElementById("timeInput").value;
+    var horaValida = calcularIntervalo(hora) !== "";
+    var audienciasDia = audienciasAgendadas(dataBR, polo);
     var avaliados = entrevistadoresData.map(function (e) {
-      return { ent: e, res: calcularScore(e, polo, dataBR) };
+      var conflitos = verificarConflitosEntrevistador(e.nome, dataBR, polo, hora);
+      var jaAgendado = audienciasDia.some(function (a) {
+        if (modoEdicaoAudiencia && audienciaEmEdicao && a.id === audienciaEmEdicao.id) return false;
+        return a.entrevistador.split("/").some(function (nome) {
+          return nome.trim().toUpperCase() === e.nome.trim().toUpperCase();
+        });
+      });
+      return {
+        ent: e,
+        res: calcularScore(e, polo, dataBR),
+        conflitos: conflitos,
+        encaixe: horaValida && jaAgendado && conflitos.polos.length === 0 &&
+          conflitos.horarios.length === 0 && conflitos.horariosInvalidos.length === 0
+      };
     });
 
     var verdes = avaliados
@@ -811,13 +829,16 @@ function atualizarSelectEntrevistador() {
           return 3;
         }
 
-        var diferencaTipo = prioridadeTipo(a.ent) - prioridadeTipo(b.ent);
-
-        if (diferencaTipo !== 0) return diferencaTipo;
+        if (a.encaixe !== b.encaixe) return a.encaixe ? -1 : 1;
+        if (!a.encaixe) {
+          var diferencaTipo = prioridadeTipo(a.ent) - prioridadeTipo(b.ent);
+          if (diferencaTipo !== 0) return diferencaTipo;
+        }
 
         var diferencaScore = b.res.score - a.res.score;
-
         if (diferencaScore !== 0) return diferencaScore;
+        var diferencaCancelados = b.ent.qtdCancelado - a.ent.qtdCancelado;
+        if (diferencaCancelados !== 0) return diferencaCancelados;
 
         return a.ent.nome.localeCompare(b.ent.nome, "pt-BR");
       });
@@ -875,14 +896,7 @@ function atualizarSelectEntrevistador() {
     var proximoIndicado = verdes.find(function (item) {
       if (entrevistadoresSelecionadosAudiencia.indexOf(item.ent.nome) !== -1) return false;
 
-      var conflitos = verificarConflitosEntrevistador(
-        item.ent.nome,
-        dataBR,
-        polo,
-        document.getElementById("timeInput").value
-      );
-
-      return conflitos.polos.length === 0;
+      return item.conflitos.polos.length === 0 && item.conflitos.horariosInvalidos.length === 0;
     });
 
     if (proximoIndicado) {
@@ -2539,6 +2553,7 @@ async function obterAutor(context, sheet) {
     await context.sync();
     return nome + " (" + email + ")";
   } catch (e) {
+    console.error("Erro ao identificar autor:", e);
     return "Desconhecido";
   }
 }
@@ -2548,7 +2563,10 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
   try {
     var s = context.workbook.worksheets.getItemOrNullObject("Logs");
     await context.sync();
-    if (s.isNullObject) return;
+    if (s.isNullObject) {
+      console.error("Erro ao registrar log: aba Logs não encontrada.");
+      return false;
+    }
     s.load("protection/protected");
     await context.sync();
     var estava = s.protection.protected;
@@ -2605,9 +2623,18 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
       s.protection.protect({}, SENHA_ABA);
       await context.sync();
     }
+    return true;
   } catch (error) {
     console.error("Erro ao registrar log:", error);
+    return false;
   }
+}
+
+function avisoAuditoria(autor, logRegistrado) {
+  var avisos = [];
+  if (!logRegistrado) avisos.push("Não foi possível registrar o log completo. Não cadastre novamente; confira a planilha.");
+  if (!autor || autor.indexOf("Desconhecido") === 0) avisos.push("Não foi possível identificar o autor.");
+  return avisos.join(" ");
 }
 
 async function encontrarFimTabela(context, sheet) {
@@ -3007,6 +3034,7 @@ async function salvarData() {
   var inseridoNaAba = false;
   var statusInicial = "PENDENTE";
   var salvou = false;
+  var avisoLog = "";
 
   definirProcessando(true);
   try {
@@ -3254,7 +3282,7 @@ async function salvarData() {
         exibirMensagem("Audiência " + novoID + " salva apenas na Formulário.", "sucesso");
       }
 
-      await registrarLog(
+      var logRegistrado = await registrarLog(
         context,
         "CRIAR",
         "Audiência",
@@ -3301,6 +3329,7 @@ async function salvarData() {
         }
       );
 
+      avisoLog = avisoAuditoria(autor, logRegistrado);
       salvou = true;
     });
 
@@ -3322,7 +3351,8 @@ async function salvarData() {
         "<strong>Entrevistador(es):</strong> " + entrevistadorFinal,
         "<strong>Status:</strong> " + statusInicial,
       ],
-      inseridoNaAba ? "Salvo em Formulário e aba " + poloSelecionado + "." : "Salvo só na Formulário.",
+      (inseridoNaAba ? "Salvo em Formulário e aba " + poloSelecionado + "." : "Salvo só na Formulário.") +
+        (avisoLog ? " ⚠️ " + avisoLog : ""),
       "sucesso"
     );
   } catch (error) {
@@ -3447,6 +3477,7 @@ async function salvarAudienciaEdicao() {
 
   var idEditado = audienciaEmEdicao.id;
   var salvou = false;
+  var avisoLog = "";
 
   definirProcessando(true);
   try {
@@ -3770,7 +3801,7 @@ async function salvarAudienciaEdicao() {
             }
           : null;
 
-      await registrarLog(
+      var logRegistrado = await registrarLog(
         context,
         "EDITAR",
         "Audiência",
@@ -3793,6 +3824,7 @@ async function salvarAudienciaEdicao() {
         payloadEdicao
       );
 
+      avisoLog = avisoAuditoria(autor, logRegistrado);
       salvou = true;
     });
 
@@ -3814,7 +3846,7 @@ async function salvarAudienciaEdicao() {
         "<strong>Entrevistador(es):</strong> " + entrevistadorFinal,
         "<strong>Status:</strong> " + statusFinal,
       ],
-      "Alterações gravadas.",
+      "Alterações gravadas." + (avisoLog ? " ⚠️ " + avisoLog : ""),
       "sucesso"
     );
   } catch (error) {
@@ -3884,6 +3916,8 @@ async function salvarEntrevistador() {
   }
 
   var estavaEmEdicao = modoEdicaoEntrevistador;
+  var salvou = false;
+  var avisoLog = "";
 
   definirProcessando(true);
   try {
@@ -3938,7 +3972,7 @@ async function salvarEntrevistador() {
         var linha = entrevistadorEmEdicao.rowIndex;
         sheet.getRange("A" + linha + ":J" + linha).values = [linhaDados];
         await context.sync();
-        await registrarLog(
+        var logRegistrado = await registrarLog(
           context,
           "EDITAR",
           "Entrevistador",
@@ -3957,6 +3991,7 @@ async function salvarEntrevistador() {
             " · Dias: " +
             dias
         );
+        avisoLog = avisoAuditoria(autor, logRegistrado);
         if (estava) {
           sheet.protection.protect({}, SENHA_ABA);
           await context.sync();
@@ -3976,7 +4011,7 @@ async function salvarEntrevistador() {
         }
         sheet.getRange("A" + pr + ":J" + pr).values = [linhaDados];
         await context.sync();
-        await registrarLog(
+        var logRegistrado = await registrarLog(
           context,
           "CRIAR",
           "Entrevistador",
@@ -3995,13 +4030,16 @@ async function salvarEntrevistador() {
             " · Dias: " +
             dias
         );
+        avisoLog = avisoAuditoria(autor, logRegistrado);
         if (estava) {
           sheet.protection.protect({}, SENHA_ABA);
           await context.sync();
         }
       }
+      salvou = true;
     });
 
+    if (!salvou) return;
     await carregarTudoInicial();
 
     exibirResumoAcao(
@@ -4019,7 +4057,7 @@ async function salvarEntrevistador() {
         "<strong>Polos:</strong> " + polosStr,
         "<strong>Dias:</strong> " + dias,
       ],
-      "Alterações gravadas na aba CADASTROS.",
+      "Alterações gravadas na aba CADASTROS." + (avisoLog ? " ⚠️ " + avisoLog : ""),
       "sucesso"
     );
   } catch (error) {
