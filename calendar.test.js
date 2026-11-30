@@ -137,6 +137,25 @@ test("recomenda encaixe no dia e equilibra a carga entre candidatos", () => {
   app.atualizarSelectEntrevistador();
   assert.equal(select.value, "Victor");
 
+  app.audienciasCache.push({
+    id: "3", data: "05/01/2099", hora: "10:00/11:00", polo: "A",
+    entrevistador: "Victor", status: "CONFIRMADO",
+  });
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Melissa");
+  assert.ok(options.findIndex((o) => o.value === "Victor") <
+    options.findIndex((o) => o.textContent.includes("MAIS INDICADOS")));
+  select.value = "Victor";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Victor");
+
+  app.audienciasCache[1].status = "CANCELADO, motivo";
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Victor");
+  app.audienciasCache[1].status = "CONFIRMADO";
+
   elements.timeInput.value = "15:59";
   select.value = "";
   app.atualizarSelectEntrevistador();
@@ -172,6 +191,22 @@ test("recomenda encaixe no dia e equilibra a carga entre candidatos", () => {
 
   app.entrevistadoresData[0].qtdRealizado = 2;
   app.entrevistadoresData[0].qtdMarcado = 3;
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Victor");
+
+  app.entrevistadoresData = [app.entrevistadoresData[0]];
+  app.audienciasCache = [
+    { id: "1", data: "05/01/2099", hora: "09:00/10:00", polo: "A", entrevistador: "Victor", status: "CONFIRMADO" },
+    { id: "2", data: "05/01/2099", hora: "13:00/14:00", polo: "A", entrevistador: "Victor", status: "PENDENTE" },
+  ];
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "");
+  assert.match(options[0].textContent, /Selecione manualmente/);
+
+  app.modoEdicaoAudiencia = true;
+  app.audienciaEmEdicao = { id: "2" };
   select.value = "";
   app.atualizarSelectEntrevistador();
   assert.equal(select.value, "Victor");

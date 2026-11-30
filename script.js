@@ -799,17 +799,18 @@ function atualizarSelectEntrevistador() {
     var audienciasDia = audienciasAgendadas(dataBR, polo);
     var avaliados = entrevistadoresData.map(function (e) {
       var conflitos = verificarConflitosEntrevistador(e.nome, dataBR, polo, hora);
-      var jaAgendado = audienciasDia.some(function (a) {
+      var quantidadeNoDia = audienciasDia.filter(function (a) {
         if (modoEdicaoAudiencia && audienciaEmEdicao && a.id === audienciaEmEdicao.id) return false;
         return a.entrevistador.split("/").some(function (nome) {
           return nome.trim().toUpperCase() === e.nome.trim().toUpperCase();
         });
-      });
+      }).length;
       return {
         ent: e,
         res: calcularScore(e, polo, dataBR),
         conflitos: conflitos,
-        encaixe: horaValida && jaAgendado && conflitos.polos.length === 0 &&
+        quantidadeNoDia: quantidadeNoDia,
+        encaixe: horaValida && quantidadeNoDia === 1 && conflitos.polos.length === 0 &&
           conflitos.horarios.length === 0 && conflitos.horariosInvalidos.length === 0
       };
     });
@@ -843,46 +844,39 @@ function atualizarSelectEntrevistador() {
         return a.ent.nome.localeCompare(b.ent.nome, "pt-BR");
       });
 
-    var idsVerdes = new Set(
-      verdes.map(function (x) {
-        return x.ent.nome;
-      })
-    );
+    var trabalhando = avaliados.filter(function (x) { return x.quantidadeNoDia > 0; });
+    trabalhando.sort(function (a, b) {
+      return a.ent.nome.localeCompare(b.ent.nome, "pt-BR");
+    });
+    var recomendados = verdes.filter(function (x) { return x.quantidadeNoDia === 0; });
+    var restantes = avaliados.filter(function (x) {
+      return x.quantidadeNoDia === 0 && x.res.tipo === "red";
+    }).sort(function (a, b) {
+      return a.ent.nome.localeCompare(b.ent.nome, "pt-BR");
+    });
 
-    var restantes = avaliados
-      .filter(function (x) {
-        return !idsVerdes.has(x.ent.nome);
-      })
-      .sort(function (a, b) {
-        return a.ent.nome.localeCompare(b.ent.nome);
-      });
-
-    for (var i2 = 0; i2 < verdes.length; i2++) {
-      var x = verdes[i2];
-      var o2 = document.createElement("option");
-      o2.value = x.ent.nome;
-      o2.textContent = (x.res.motivo ? "⚠ " : "✓ ") + x.ent.nome + " — " + x.ent.qtdRealizado + "/" + x.ent.qtdCancelado + "/" + x.ent.qtdMarcado;
-      o2.style.color = "#2e7d32";
-      o2.style.fontWeight = "600";
-      sel.appendChild(o2);
-    }
-
-    if (verdes.length > 0) {
+    function adicionarGrupo(titulo, itens) {
+      if (!itens.length) return;
       var sep = document.createElement("option");
       sep.disabled = true;
-      sep.textContent = "────── OUTROS ──────";
+      sep.textContent = "────── " + titulo + " ──────";
       sep.style.color = "#999";
       sel.appendChild(sep);
+      itens.forEach(function (item) {
+        var opcao = document.createElement("option");
+        opcao.value = item.ent.nome;
+        opcao.textContent = (item.res.tipo === "red" || item.res.motivo ? "⚠ " : "✓ ") +
+          item.ent.nome + " — " + item.ent.qtdRealizado + "/" +
+          item.ent.qtdCancelado + "/" + item.ent.qtdMarcado +
+          (item.quantidadeNoDia ? " · " + item.quantidadeNoDia + " no dia" : "");
+        opcao.style.color = item.res.tipo === "red" ? "#c62828" : "#2e7d32";
+        sel.appendChild(opcao);
+      });
     }
 
-    for (var i3 = 0; i3 < restantes.length; i3++) {
-      var x2 = restantes[i3];
-      var o3 = document.createElement("option");
-      o3.value = x2.ent.nome;
-      o3.textContent = (x2.res.tipo === "red" ? "⚠ " : "") + x2.ent.nome + " — " + x2.ent.qtdRealizado + "/" + x2.ent.qtdCancelado + "/" + x2.ent.qtdMarcado;
-      if (x2.res.tipo === "red") o3.style.color = "#c62828";
-      sel.appendChild(o3);
-    }
+    adicionarGrupo("JÁ TRABALHANDO NO DIA", trabalhando);
+    adicionarGrupo("MAIS INDICADOS", recomendados);
+    adicionarGrupo("OUTROS", restantes);
   }
 
   if (valorAtual) {
@@ -896,12 +890,15 @@ function atualizarSelectEntrevistador() {
     var proximoIndicado = verdes.find(function (item) {
       if (entrevistadoresSelecionadosAudiencia.indexOf(item.ent.nome) !== -1) return false;
 
-      return item.conflitos.polos.length === 0 && item.conflitos.horariosInvalidos.length === 0;
+      return item.quantidadeNoDia < 2 && item.conflitos.polos.length === 0 &&
+        item.conflitos.horariosInvalidos.length === 0;
     });
 
     if (proximoIndicado) {
       sel.value = proximoIndicado.ent.nome;
       onEntrevistadorSelectChange();
+    } else {
+      def.textContent = "Nenhuma sugestão automática. Selecione manualmente.";
     }
   }
 }
