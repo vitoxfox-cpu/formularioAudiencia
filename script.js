@@ -869,7 +869,7 @@ function atualizarSelectEntrevistador() {
           item.ent.nome + " — " + item.ent.qtdRealizado + "/" +
           item.ent.qtdCancelado + "/" + item.ent.qtdMarcado +
           (item.quantidadeNoDia ? " · " + item.quantidadeNoDia + " no dia" : "");
-        opcao.style.color = item.res.tipo === "red" ? "#c62828" : "#2e7d32";
+        opcao.style.color = item.quantidadeNoDia > 0 ? "#a66b00" : (item.res.tipo === "red" ? "#c62828" : "#2e7d32");
         sel.appendChild(opcao);
       });
     }
