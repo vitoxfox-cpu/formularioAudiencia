@@ -58,7 +58,7 @@
           </select>
         </div>
 
-        <div class="field-group">
+        <div class="field-group hidden" id="dataFieldGroup">
           <label id="calendarioLabel">Data da Audiência:</label>
           <input type="hidden" id="dataInput" />
           <div class="calendario" role="group" aria-labelledby="calendarioLabel">
@@ -77,7 +77,7 @@
           <div id="audienciasDoDia" class="audiencias-dia" aria-live="polite"></div>
         </div>
 
-        <div class="field-group">
+        <div class="field-group hidden" id="horarioFieldGroup">
           <label for="timeInput">Horário da Audiência:</label>
           <div class="time-row">
             <input type="text" id="timeInput" placeholder="Ex: 1400" maxlength="5" />
@@ -86,7 +86,7 @@
           <small class="hint">Digite apenas 4 dígitos (ex: 1400 para 14:00)</small>
         </div>
 
-        <div class="field-group" id="entrevistadorFieldGroup">
+        <div class="field-group hidden" id="entrevistadorFieldGroup">
           <label for="entrevistadorSelect">Entrevistador(es) da Audiência:</label>
           <div class="polo-add-row">
             <select id="entrevistadorSelect">
@@ -101,7 +101,7 @@
           <small class="hint" id="entrevistadorHint">Números: realizadas / canceladas ou não realizadas / marcadas. A sugestão prioriza quem já tem uma audiência no polo e dia, até duas por entrevistador; outras podem ser selecionadas manualmente. Antes de informar o horário, a sugestão é provisória. Clique em "+ Adicionar" para incluir entrevistadores.</small>
         </div>
 
-        <div class="field-group" id="varaFieldGroup">
+        <div class="field-group hidden" id="varaFieldGroup">
           <label>Vara da Audiência:</label>
           <div class="checkbox-row">
             <input type="checkbox" id="novaVaraCheck" />
@@ -123,7 +123,7 @@
           </div>
         </div>
 
-        <div class="field-group" id="competenciaFieldGroup">
+        <div class="field-group hidden" id="competenciaFieldGroup">
           <label>Competência da Audiência:</label>
           <div class="checkbox-row">
             <input type="checkbox" id="novaCompetenciaCheck" />
@@ -143,14 +143,14 @@
           </div>
         </div>
 
-        <div class="field-group">
+        <div class="field-group hidden" id="processoFieldGroup">
           <label for="processoInput">Número do Processo:</label>
           <input type="text" id="processoInput" maxlength="25" placeholder="Digite apenas os 20 dígitos" />
           <small class="hint">Digite apenas os números. A formatação é automática.</small>
           <div id="erroProcesso" class="aviso-nova-vara hidden"></div>
         </div>
 
-        <div class="field-group" id="vitimaFieldGroup">
+        <div class="field-group hidden" id="vitimaFieldGroup">
           <label>Vítima(s) da Audiência:</label>
           <input type="text" id="vitimaNomesInput" placeholder="Nome1/Nome2 (separe com /)" autocomplete="off" />
           <div id="sugestoesVitimaList" class="sugestoes-list hidden"></div>
@@ -159,7 +159,7 @@
           <small class="hint">Separe múltiplas vítimas com "/" (ex: João/Maria e 8/7)</small>
         </div>
 
-        <div class="field-group" id="adaptacaoFieldGroup">
+        <div class="field-group hidden" id="adaptacaoFieldGroup">
           <label>Necessária adaptação física ou comunicacional?*</label>
           <div class="checkbox-row wrap" id="adaptacaoRadios">
             <label><input type="radio" name="adaptacaoRadio" value="SIM" /> SIM</label>
@@ -168,7 +168,7 @@
           <input type="text" id="adaptacaoDescricaoInput" placeholder="Descreva a adaptação necessária (obrigatório)" class="hidden" />
         </div>
 
-        <button id="btnSalvar" class="btn-primary" disabled>Cadastrar</button>
+        <button id="btnSalvar" class="btn-primary hidden" disabled>Cadastrar</button>
         <div id="mensagem" class="mensagem hidden"></div>
       </div>
     </div>

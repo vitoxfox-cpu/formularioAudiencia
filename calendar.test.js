@@ -253,3 +253,92 @@ test("aba de log inexistente ou erro de sincronização produz falha explícita"
   context.sync = async () => { throw new Error("Falha de conexão"); };
   assert.equal(await app.registrarLog(context, "CRIAR", "Audiência", "1", "A", "B"), false);
 });
+
+test("cadastro revela etapas válidas em sequência sem apagar dados; edição mantém campos visíveis", () => {
+  const ids = [
+    "btnSalvar", "dataInput", "timeInput", "poloSelect", "novaVaraCheck", "varaSelect",
+    "varaNomeInput", "varaContatoInput", "novaCompetenciaCheck", "competenciaSelect",
+    "competenciaNomeInput", "processoInput", "vitimaNomesInput", "vitimaIdadesInput",
+    "adaptacaoDescricaoInput", "dataFieldGroup", "horarioFieldGroup", "entrevistadorFieldGroup",
+    "varaFieldGroup", "competenciaFieldGroup", "processoFieldGroup", "vitimaFieldGroup",
+    "adaptacaoFieldGroup",
+  ];
+  const elements = Object.fromEntries(ids.map((id) => {
+    const classes = new Set();
+    return [id, {
+      value: "", checked: false, disabled: false,
+      classList: {
+        toggle(name, force) { if (force) classes.add(name); else classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      },
+    }];
+  }));
+  const radios = [{ value: "SIM", checked: false }, { value: "NÃO", checked: false }];
+  const app = carregarScript({
+    getElementById(id) { return elements[id]; },
+    querySelectorAll() { return radios; },
+  });
+  const visivel = (id) => !elements[id].classList.contains("hidden");
+  function atualizar() { app.atualizarEstadoBotao(); }
+  atualizar();
+  assert.equal(visivel("dataFieldGroup"), false);
+  assert.equal(visivel("btnSalvar"), false);
+  elements.poloSelect.value = "A";
+  atualizar();
+  assert.equal(visivel("dataFieldGroup"), true);
+  assert.equal(visivel("horarioFieldGroup"), false);
+  elements.dataInput.value = "2099-01-05";
+  atualizar();
+  assert.equal(visivel("horarioFieldGroup"), true);
+  elements.timeInput.value = "25:00";
+  atualizar();
+  assert.equal(visivel("entrevistadorFieldGroup"), false);
+  elements.timeInput.value = "14:00";
+  atualizar();
+  assert.equal(visivel("entrevistadorFieldGroup"), true);
+  assert.equal(visivel("varaFieldGroup"), false);
+  app.entrevistadoresSelecionadosAudiencia = ["Ana"];
+  atualizar();
+  assert.equal(visivel("varaFieldGroup"), true);
+  elements.novaVaraCheck.checked = true;
+  elements.varaNomeInput.value = "Vara";
+  atualizar();
+  assert.equal(visivel("competenciaFieldGroup"), false);
+  elements.varaContatoInput.value = "contato";
+  atualizar();
+  assert.equal(visivel("competenciaFieldGroup"), true);
+  elements.novaCompetenciaCheck.checked = true;
+  elements.competenciaNomeInput.value = "Competência";
+  atualizar();
+  assert.equal(visivel("processoFieldGroup"), true);
+  elements.processoInput.value = "123";
+  atualizar();
+  assert.equal(visivel("vitimaFieldGroup"), false);
+  elements.processoInput.value = "12345678901234567890";
+  atualizar();
+  assert.equal(visivel("vitimaFieldGroup"), true);
+  elements.vitimaNomesInput.value = "Ana";
+  elements.vitimaIdadesInput.value = "8";
+  atualizar();
+  assert.equal(visivel("adaptacaoFieldGroup"), true);
+  radios[0].checked = true;
+  atualizar();
+  assert.equal(visivel("btnSalvar"), false);
+  elements.adaptacaoDescricaoInput.value = "Adaptação";
+  atualizar();
+  assert.equal(visivel("btnSalvar"), true);
+  assert.equal(elements.btnSalvar.disabled, false);
+  elements.timeInput.value = "";
+  atualizar();
+  assert.equal(visivel("varaFieldGroup"), false);
+  assert.equal(elements.varaNomeInput.value, "Vara");
+  elements.timeInput.value = "14:00";
+  atualizar();
+  assert.equal(visivel("btnSalvar"), true);
+  app.modoEdicaoAudiencia = true;
+  elements.poloSelect.value = "";
+  atualizar();
+  assert.equal(visivel("adaptacaoFieldGroup"), true);
+  assert.equal(visivel("btnSalvar"), true);
+  assert.equal(elements.btnSalvar.disabled, true);
+});

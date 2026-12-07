@@ -104,6 +104,7 @@ function configurarListenersAudiencia() {
     document.getElementById("entrevistadorSelect").value = "";
     atualizarSelectEntrevistador();
     onEntrevistadorSelectChange();
+    atualizarEstadoBotao();
   });
 
   var dataInput = document.getElementById("dataInput");
@@ -969,6 +970,24 @@ function atualizarEstadoBotao() {
     adaptacao !== null && (adaptacao.tipo === "NÃO" || (adaptacao.tipo === "SIM" && adaptacao.descricao !== ""));
 
   var temEntrevistador = entrevistadoresSelecionadosAudiencia.length > 0;
+
+  var etapas = [
+    ["dataFieldGroup", temPolo],
+    ["horarioFieldGroup", temData],
+    ["entrevistadorFieldGroup", temHora],
+    ["varaFieldGroup", temEntrevistador],
+    ["competenciaFieldGroup", temVara],
+    ["processoFieldGroup", temCompetencia],
+    ["vitimaFieldGroup", temProcesso],
+    ["adaptacaoFieldGroup", temVitima],
+    ["btnSalvar", temAdaptacao]
+  ];
+  var anterioresValidos = true;
+  etapas.forEach(function (etapa) {
+    anterioresValidos = anterioresValidos && etapa[1];
+    var elemento = document.getElementById(etapa[0]);
+    if (elemento) elemento.classList.toggle("hidden", !modoEdicaoAudiencia && !anterioresValidos);
+  });
 
   var temStatus = true;
   if (modoEdicaoAudiencia) {
