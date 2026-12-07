@@ -58,6 +58,28 @@
           </select>
         </div>
 
+        <div class="field-group" id="varaFieldGroup">
+          <label>Vara da Audiência:</label>
+          <div class="checkbox-row">
+            <input type="checkbox" id="novaVaraCheck" />
+            <label for="novaVaraCheck">Nova Vara?</label>
+          </div>
+          <div id="avisoNovaVara" class="aviso-nova-vara hidden">
+            <strong>⚠️ Atenção!</strong> Você está prestes a cadastrar uma nova Vara no Banco de Dados,
+            esse cadastro poderá ser usado em futuros agendamentos.
+          </div>
+          <div id="varaSelectGroup">
+            <select id="varaSelect">
+              <option value="">Selecione a vara...</option>
+            </select>
+            <input type="text" id="varaContatoDisplay" readonly placeholder="Contato da vara" />
+          </div>
+          <div id="novaVaraGroup" class="hidden">
+            <input type="text" id="varaNomeInput" placeholder="Nome da Vara" />
+            <input type="text" id="varaContatoInput" placeholder="Contato (email) da Vara" />
+          </div>
+        </div>
+
         <div class="field-group">
           <label id="calendarioLabel">Data da Audiência:</label>
           <input type="hidden" id="dataInput" />
@@ -94,33 +116,15 @@
             </select>
             <button type="button" id="btnAddEntrevistador" class="btn-secondary">+ Adicionar</button>
           </div>
+          <button type="button" id="btnSugerirOutro" class="btn-secondary">Sugerir outro</button>
+          <div id="rejeitadosAudiencia" class="hint" aria-live="polite"></div>
+          <div id="restricoesVara" class="hint" aria-live="polite"></div>
+          <small class="hint">A recusa vale apenas para esta audiência. Uma restrição futura exige confirmação e será gravada ao salvar.</small>
           <input type="text" id="entrevistadorEmailDisplay" readonly placeholder="E-mail do entrevistador" />
           <input type="text" id="entrevistadorExtraDisplay" readonly placeholder="Tipo / Disponibilidade" />
           <div id="entrevistadorDivergencia" class="aviso-nova-vara hidden"></div>
           <div id="entrevistadoresChips" class="chips-container"></div>
           <small class="hint" id="entrevistadorHint">Números: realizadas / canceladas ou não realizadas / marcadas. A sugestão automática considera até duas audiências por entrevistador no dia; outras podem ser selecionadas manualmente. Clique em "+ Adicionar" para incluir entrevistadores.</small>
-        </div>
-
-        <div class="field-group" id="varaFieldGroup">
-          <label>Vara da Audiência:</label>
-          <div class="checkbox-row">
-            <input type="checkbox" id="novaVaraCheck" />
-            <label for="novaVaraCheck">Nova Vara?</label>
-          </div>
-          <div id="avisoNovaVara" class="aviso-nova-vara hidden">
-            <strong>⚠️ Atenção!</strong> Você está prestes a cadastrar uma nova Vara no Banco de Dados,
-            esse cadastro poderá ser usado em futuros agendamentos.
-          </div>
-          <div id="varaSelectGroup">
-            <select id="varaSelect">
-              <option value="">Selecione a vara...</option>
-            </select>
-            <input type="text" id="varaContatoDisplay" readonly placeholder="Contato da vara" />
-          </div>
-          <div id="novaVaraGroup" class="hidden">
-            <input type="text" id="varaNomeInput" placeholder="Nome da Vara" />
-            <input type="text" id="varaContatoInput" placeholder="Contato (email) da Vara" />
-          </div>
         </div>
 
         <div class="field-group" id="competenciaFieldGroup">

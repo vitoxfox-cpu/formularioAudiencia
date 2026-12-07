@@ -42,6 +42,10 @@ var diasEspecificosSelecionados = [];
 
 // Entrevistadores selecionados para a audiência atual
 var entrevistadoresSelecionadosAudiencia = [];
+var ordemSorteioEntrevistadores = {};
+var entrevistadoresRejeitados = [];
+var restricoesVara = [];
+var alteracoesRestricoes = [];
 
 var ATIVAR_DISTRIBUICAO = true;
 var PROCESSO_SEPARADORES = [7, 10, 15, 17];
@@ -101,7 +105,6 @@ function configurarListenersAudiencia() {
   timeInput.addEventListener("input", function () {
     timeInput.value = formatarHoraInput(timeInput.value);
     atualizarPreview();
-    document.getElementById("entrevistadorSelect").value = "";
     atualizarSelectEntrevistador();
     onEntrevistadorSelectChange();
   });
@@ -127,7 +130,11 @@ function configurarListenersAudiencia() {
 
   document.getElementById("varaSelect").addEventListener("change", onVaraSelectChange);
   document.getElementById("novaVaraCheck").addEventListener("change", onNovaVaraChange);
-  document.getElementById("varaNomeInput").addEventListener("input", atualizarEstadoBotao);
+  document.getElementById("varaNomeInput").addEventListener("input", function () {
+    limparRecusasDaVara();
+    atualizarSelecaoAposTrocaDeVara();
+    atualizarEstadoBotao();
+  });
   document.getElementById("varaContatoInput").addEventListener("input", atualizarEstadoBotao);
   document.getElementById("competenciaSelect").addEventListener("change", atualizarEstadoBotao);
   document.getElementById("novaCompetenciaCheck").addEventListener("change", onNovaCompetenciaChange);
@@ -158,6 +165,7 @@ function configurarListenersAudiencia() {
 
   var btnAddEnt = document.getElementById("btnAddEntrevistador");
   if (btnAddEnt) btnAddEnt.addEventListener("click", onAddEntrevistadorClick);
+  document.getElementById("btnSugerirOutro").addEventListener("click", sugerirOutroEntrevistador);
 }
 
 function configurarListenersEntrevistador() {
@@ -604,6 +612,118 @@ function audienciasAgendadas(dataBR, polo) {
   });
 }
 
+function chaveRestricao(valor) {
+  return String(valor || "").trim().toLocaleUpperCase("pt-BR");
+}
+
+function varaAtual() {
+  var check = document.getElementById("novaVaraCheck");
+  if (!check) return "";
+  return check.checked ? document.getElementById("varaNomeInput").value.trim()
+    : document.getElementById("varaSelect").value.trim();
+}
+
+function restricaoAtiva(nome, vara, lista) {
+  var ativa = false;
+  (lista || restricoesVara).forEach(function (item) {
+    if (chaveRestricao(item.nome) === chaveRestricao(nome) &&
+        chaveRestricao(item.vara) === chaveRestricao(vara)) ativa = item.ativa;
+  });
+  return ativa;
+}
+
+function restricaoPendenteOuAtiva(nome, vara) {
+  return restricaoAtiva(nome, vara, restricoesVara.concat(alteracoesRestricoes));
+}
+
+async function lerRestricoesVara(context) {
+  var sheet = context.workbook.worksheets.getItemOrNullObject("RestricoesVara");
+  await context.sync();
+  if (sheet.isNullObject) return [];
+  var range = sheet.getRange("A:G").getUsedRangeOrNullObject(true);
+  var cabecalho = sheet.getRange("A1:G1");
+  cabecalho.load("values");
+  range.load("values");
+  await context.sync();
+  var esperado = ["Entrevistador", "Vara", "Estado", "Data/Hora", "Autor", "Audiência", "Justificativa"];
+  if (range.isNullObject || esperado.some(function (valor, i) { return cabecalho.values[0][i] !== valor; })) {
+    throw new Error("A aba RestricoesVara possui cabeçalho inválido.");
+  }
+  return range.values.slice(1).map(function (row) {
+    var estado = String(row[2] || "").trim().toUpperCase();
+    if (estado !== "ATIVA" && estado !== "REMOVIDA") {
+      throw new Error("Estado inválido na aba RestricoesVara.");
+    }
+    return { nome: String(row[0] || "").trim(), vara: String(row[1] || "").trim(),
+      ativa: estado === "ATIVA" };
+  }).filter(function (item) { return item.nome && item.vara; });
+}
+
+async function gravarRestricoesVara(context, autor, referencia) {
+  if (!alteracoesRestricoes.length) return;
+  var sheet = context.workbook.worksheets.getItemOrNullObject("RestricoesVara");
+  await context.sync();
+  if (sheet.isNullObject) {
+    sheet = context.workbook.worksheets.add("RestricoesVara");
+    sheet.getRange("A1:G1").values = [["Entrevistador", "Vara", "Estado", "Data/Hora", "Autor", "Audiência", "Justificativa"]];
+    await context.sync();
+  }
+  var used = sheet.getRange("A:G").getUsedRangeOrNullObject(true);
+  used.load("rowIndex, rowCount");
+  await context.sync();
+  var inicio = used.isNullObject ? 1 : used.rowIndex + used.rowCount;
+  var linhas = alteracoesRestricoes.map(function (item) {
+    return [item.nome, item.vara, item.ativa ? "ATIVA" : "REMOVIDA",
+      new Date().toLocaleString("pt-BR"), autor, referencia, item.justificativa];
+  });
+  sheet.getRangeByIndexes(inicio, 0, linhas.length, 7).values = linhas;
+  await context.sync();
+}
+
+async function validarRestricoesAntesDeSalvar(context, vara) {
+  if (alteracoesRestricoes.some(function (item) { return chaveRestricao(item.vara) !== chaveRestricao(vara); })) {
+    exibirMensagem("Há alterações de restrição pendentes para outra Vara. Volte àquela Vara e desfaça-as antes de salvar.", "erro");
+    return false;
+  }
+  var atuais = await lerRestricoesVara(context);
+  var conflitos = entrevistadoresSelecionadosAudiencia.filter(function (nome) {
+    return restricaoAtiva(nome, vara, atuais.concat(alteracoesRestricoes)) ||
+      entrevistadoresRejeitados.indexOf(nome) !== -1;
+  });
+  if (!conflitos.length) return true;
+  return window.confirm("Entrevistador(es) com restrição ou recusa para esta Vara: " +
+    conflitos.join(", ") + ". Confirma a alocação mesmo assim?");
+}
+
+async function salvarRestricoesPendentes(context, autor, referencia) {
+  if (!alteracoesRestricoes.length) return "";
+  try {
+    await gravarRestricoesVara(context, autor, referencia);
+    var detalhes = alteracoesRestricoes.map(function (item) {
+      return item.nome + " / " + item.vara + ": " + (item.ativa ? "incluída" : "removida") +
+        " · Justificativa: " + item.justificativa;
+    }).join("; ");
+    var registrado = await registrarLog(context, "ALTERAR", "Restrição por Vara", referencia, autor, detalhes);
+    alteracoesRestricoes = [];
+    return registrado ? "" : "Restrições gravadas, mas o log delas falhou; confira a aba Logs.";
+  } catch (error) {
+    console.error("Erro ao gravar restrições:", error);
+    return "Não foi possível confirmar a gravação das restrições. A audiência já foi salva; confira a aba RestricoesVara antes de tentar novamente.";
+  }
+}
+
+function limparRecusasDaVara() {
+  entrevistadoresRejeitados = [];
+  renderizarRejeitadosAudiencia();
+}
+
+function atualizarSelecaoAposTrocaDeVara() {
+  var sel = document.getElementById("entrevistadorSelect");
+  if (sel && sel.value && varaAtual() && restricaoPendenteOuAtiva(sel.value, varaAtual())) sel.value = "";
+  atualizarSelectEntrevistador();
+  onEntrevistadorSelectChange();
+}
+
 function datasNaoUteisDoRange(range) {
   return range.values.map(function (row, indice) {
     return normalizarDataBR(row[0]) || normalizarDataBR(range.text[indice][0]);
@@ -815,6 +935,12 @@ function atualizarSelectEntrevistador() {
       };
     });
 
+    avaliados.forEach(function (item) {
+      if (!Object.prototype.hasOwnProperty.call(ordemSorteioEntrevistadores, item.ent.nome)) {
+        ordemSorteioEntrevistadores[item.ent.nome] = Math.random();
+      }
+    });
+
     var verdes = avaliados
       .filter(function (x) {
         return x.res.tipo === "green";
@@ -841,6 +967,11 @@ function atualizarSelectEntrevistador() {
         var diferencaCancelados = b.ent.qtdCancelado - a.ent.qtdCancelado;
         if (diferencaCancelados !== 0) return diferencaCancelados;
 
+        if (a.ent.qtdRealizado === 0 && a.ent.qtdCancelado === 0 && a.ent.qtdMarcado === 0 &&
+            b.ent.qtdRealizado === 0 && b.ent.qtdCancelado === 0 && b.ent.qtdMarcado === 0) {
+          var sorteio = ordemSorteioEntrevistadores[a.ent.nome] - ordemSorteioEntrevistadores[b.ent.nome];
+          if (sorteio !== 0) return sorteio;
+        }
         return a.ent.nome.localeCompare(b.ent.nome, "pt-BR");
       });
 
@@ -889,9 +1020,11 @@ function atualizarSelectEntrevistador() {
   if (!sel.value && dataISO && polo && verdes && verdes.length > 0) {
     var proximoIndicado = verdes.find(function (item) {
       if (entrevistadoresSelecionadosAudiencia.indexOf(item.ent.nome) !== -1) return false;
+      if (entrevistadoresRejeitados.indexOf(item.ent.nome) !== -1) return false;
+      if (varaAtual() && restricaoPendenteOuAtiva(item.ent.nome, varaAtual())) return false;
 
       return item.quantidadeNoDia < 2 && item.conflitos.polos.length === 0 &&
-        item.conflitos.horariosInvalidos.length === 0;
+        item.conflitos.horarios.length === 0 && item.conflitos.horariosInvalidos.length === 0;
     });
 
     if (proximoIndicado) {
@@ -900,6 +1033,95 @@ function atualizarSelectEntrevistador() {
     } else {
       def.textContent = "Nenhuma sugestão automática. Selecione manualmente.";
     }
+  }
+}
+
+function sugerirOutroEntrevistador() {
+  var vara = document.getElementById("novaVaraCheck").checked
+    ? document.getElementById("varaNomeInput").value.trim()
+    : document.getElementById("varaSelect").value;
+  var sel = document.getElementById("entrevistadorSelect");
+  if (!vara) {
+    exibirMensagem("Informe a Vara antes de registrar uma recusa.", "erro");
+    return;
+  }
+  if (!sel.value) {
+    exibirMensagem("Selecione o entrevistador recusado.", "erro");
+    return;
+  }
+  if (entrevistadoresRejeitados.indexOf(sel.value) === -1) entrevistadoresRejeitados.push(sel.value);
+  entrevistadoresSelecionadosAudiencia = entrevistadoresSelecionadosAudiencia.filter(function (nome) {
+    return nome !== sel.value;
+  });
+  renderizarChipsEntrevistadores();
+  renderizarRejeitadosAudiencia();
+  sel.value = "";
+  atualizarSelectEntrevistador();
+  onEntrevistadorSelectChange();
+}
+
+function renderizarRejeitadosAudiencia() {
+  var elemento = document.getElementById("rejeitadosAudiencia");
+  var painel = document.getElementById("restricoesVara");
+  if (elemento) {
+    elemento.textContent = entrevistadoresRejeitados.length
+      ? "Recusados nesta audiência: " + entrevistadoresRejeitados.join(", ")
+      : "";
+  }
+  if (!painel) return;
+  painel.innerHTML = "";
+  var vara = varaAtual();
+  if (!vara) return;
+  var nomes = entrevistadoresRejeitados.concat(restricoesVara.concat(alteracoesRestricoes)
+    .filter(function (item) { return chaveRestricao(item.vara) === chaveRestricao(vara); })
+    .map(function (item) { return item.nome; }));
+  nomes.filter(function (nome, i) { return nomes.indexOf(nome) === i; }).forEach(function (nome) {
+    var ativa = restricaoPendenteOuAtiva(nome, vara);
+    var pendente = alteracoesRestricoes.find(function (item) {
+      return chaveRestricao(item.nome) === chaveRestricao(nome) && chaveRestricao(item.vara) === chaveRestricao(vara);
+    });
+    if (!ativa && !pendente && entrevistadoresRejeitados.indexOf(nome) === -1) return;
+    var linha = document.createElement("div");
+    var texto = document.createElement("span");
+    texto.textContent = nome + (ativa ? " — restrição para esta Vara " : " — recusa pontual ");
+    var botao = document.createElement("button");
+    botao.type = "button";
+    botao.className = "btn-secondary";
+    botao.textContent = pendente ? "Desfazer alteração" : (ativa ? "Remover restrição" : "Restringir futuramente");
+    botao.addEventListener("click", function () {
+      if (pendente) {
+        alteracoesRestricoes = alteracoesRestricoes.filter(function (item) { return item !== pendente; });
+        renderizarRejeitadosAudiencia();
+        atualizarSelectEntrevistador();
+        onEntrevistadorSelectChange();
+        return;
+      }
+      var mensagem = ativa
+        ? "Justifique a remoção da restrição de " + nome + " para " + vara + ":"
+        : "Justifique a restrição futura de " + nome + " para " + vara + ":";
+      var justificativa = window.prompt(mensagem);
+      if (justificativa === null) return;
+      justificativa = justificativa.trim();
+      if (!justificativa) {
+        exibirMensagem("Informe uma justificativa para alterar a restrição.", "erro");
+        return;
+      }
+      if (!window.confirm("Confirmar esta alteração de restrição ao salvar a audiência?")) return;
+      alteracoesRestricoes.push({ nome: nome, vara: vara, ativa: !ativa, justificativa: justificativa });
+      renderizarRejeitadosAudiencia();
+      atualizarSelectEntrevistador();
+      onEntrevistadorSelectChange();
+    });
+    linha.appendChild(texto);
+    linha.appendChild(botao);
+    painel.appendChild(linha);
+  });
+  if (alteracoesRestricoes.length) {
+    var pendente = document.createElement("div");
+    pendente.textContent = "Alterações de restrição pendentes: " + alteracoesRestricoes.map(function (item) {
+      return item.nome + " / " + item.vara + (item.ativa ? " (incluir)" : " (remover)");
+    }).join("; ") + ".";
+    painel.appendChild(pendente);
   }
 }
 
@@ -1036,6 +1258,7 @@ function definirProcessando(ativo) {
     "entDiaEspDia",
     "btnAddDiaEspecifico",
     "btnAddEntrevistador",
+    "btnSugerirOutro",
   ];
   for (var i = 0; i < ids.length; i++) {
     var el = document.getElementById(ids[i]);
@@ -1065,6 +1288,7 @@ async function carregarTudoInicial() {
     await Excel.run(async function (context) {
       var formSheet = context.workbook.worksheets.getItem("Formulário");
       var cadSheet = context.workbook.worksheets.getItem("CADASTROS");
+      restricoesVara = await lerRestricoesVara(context);
 
       var rangePolos = formSheet.getRange("AD2:AD30");
       var rangeDiasNaoUteis = formSheet.getRange("AB2:AB30");
@@ -1403,6 +1627,7 @@ async function carregarTudoInicial() {
 
       atualizarSelectEntrevistador();
       renderizarChipsEntrevistadores();
+      renderizarRejeitadosAudiencia();
       dadosCalendarioCarregados = true;
       renderizarCalendario();
       renderizarAudienciasDoDia();
@@ -1418,19 +1643,8 @@ async function carregarTudoInicial() {
 // ============================================================
 
 function onDataOuPoloChange() {
-  var sel = document.getElementById("entrevistadorSelect");
-  if (sel) sel.value = "";
-  var email = document.getElementById("entrevistadorEmailDisplay");
-  if (email) email.value = "";
-  var extra = document.getElementById("entrevistadorExtraDisplay");
-  if (extra) extra.value = "";
-  var div = document.getElementById("entrevistadorDivergencia");
-  if (div) {
-    div.classList.add("hidden");
-    div.textContent = "";
-  }
-
   atualizarSelectEntrevistador();
+  onEntrevistadorSelectChange();
   renderizarCalendario();
   renderizarAudienciasDoDia();
   atualizarEstadoBotao();
@@ -1628,7 +1842,6 @@ async function validarAlocacaoAntesDeSalvar(context, sheet, dataBR, polo, hora) 
   }
 
   var avisos = [];
-
   if (avisosHorario.length > 0) {
     avisos.push(
       "Conflito de horários:\n" + avisosHorario.join("\n")
@@ -1689,6 +1902,12 @@ function onEntrevistadorSelectChange() {
   var polo = document.getElementById("poloSelect").value;
   var hora = document.getElementById("timeInput").value;
   var avisos = [];
+  if (varaAtual() && restricaoPendenteOuAtiva(nome, varaAtual())) {
+    avisos.push("Há restrição para esta Vara; confirme com a Vara antes de utilizar este entrevistador.");
+  }
+  if (entrevistadoresRejeitados.indexOf(nome) !== -1) {
+    avisos.push("Este entrevistador foi recusado nesta audiência.");
+  }
 
   if (dataISO && polo) {
     var dataBR = converterParaBR(dataISO);
@@ -1736,6 +1955,8 @@ function onVaraSelectChange() {
   var s = document.getElementById("varaSelect");
   var d = document.getElementById("varaContatoDisplay");
   if (!s || !d) return;
+  limparRecusasDaVara();
+  atualizarSelecaoAposTrocaDeVara();
   if (!s.value) {
     d.value = "";
     atualizarEstadoBotao();
@@ -1771,6 +1992,7 @@ function alternarModoVara() {
 function onNovaVaraChange() {
   var c = document.getElementById("novaVaraCheck");
   if (!c) return;
+  limparRecusasDaVara();
   if (c.checked) {
     document.getElementById("varaSelect").value = "";
     document.getElementById("varaContatoDisplay").value = "";
@@ -1779,6 +2001,8 @@ function onNovaVaraChange() {
     document.getElementById("varaContatoInput").value = "";
   }
   alternarModoVara();
+  renderizarRejeitadosAudiencia();
+  atualizarSelecaoAposTrocaDeVara();
   atualizarEstadoBotao();
 }
 
@@ -1949,6 +2173,10 @@ function onAudienciaJaExisteChange() {
 }
 
 async function onAudienciaEditSelectChange() {
+  ordemSorteioEntrevistadores = {};
+  entrevistadoresRejeitados = [];
+  alteracoesRestricoes = [];
+  renderizarRejeitadosAudiencia();
   var sel = document.getElementById("audienciaEditSelect");
   var formPanel = document.getElementById("audienciaFormPanel");
   var id = sel.value;
@@ -1993,6 +2221,7 @@ function preencherFormularioAudiencia(c, idades) {
     document.getElementById("varaContatoInput").value = c.contatoVara;
   }
   alternarModoVara();
+  renderizarRejeitadosAudiencia();
 
   var nc = document.getElementById("novaCompetenciaCheck");
   if (competenciasData.indexOf(c.competencia) !== -1) {
@@ -2031,6 +2260,10 @@ function preencherFormularioAudiencia(c, idades) {
 }
 
 function limparFormularioAudiencia() {
+  ordemSorteioEntrevistadores = {};
+  entrevistadoresRejeitados = [];
+  alteracoesRestricoes = [];
+  renderizarRejeitadosAudiencia();
   document.getElementById("dataInput").value = "";
   document.getElementById("timeInput").value = "";
   document.getElementById("poloSelect").value = "";
@@ -2039,6 +2272,7 @@ function limparFormularioAudiencia() {
   document.getElementById("varaContatoDisplay").value = "";
   document.getElementById("varaNomeInput").value = "";
   document.getElementById("varaContatoInput").value = "";
+  renderizarRejeitadosAudiencia();
   document.getElementById("novaCompetenciaCheck").checked = false;
   document.getElementById("competenciaSelect").value = "";
   document.getElementById("competenciaNomeInput").value = "";
@@ -3032,6 +3266,7 @@ async function salvarData() {
   var statusInicial = "PENDENTE";
   var salvou = false;
   var avisoLog = "";
+  var avisoRestricoes = "";
 
   definirProcessando(true);
   try {
@@ -3061,6 +3296,8 @@ async function salvarData() {
       ) {
         return;
       }
+
+      if (!(await validarRestricoesAntesDeSalvar(context, varaFinal))) return;
 
       if (await processoJaExiste(context, sheet, digitos, null)) {
         exibirMensagem("Este processo já está cadastrado.", "erro");
@@ -3327,6 +3564,7 @@ async function salvarData() {
       );
 
       avisoLog = avisoAuditoria(autor, logRegistrado);
+      avisoRestricoes = await salvarRestricoesPendentes(context, autor, novoID);
       salvou = true;
     });
 
@@ -3349,7 +3587,8 @@ async function salvarData() {
         "<strong>Status:</strong> " + statusInicial,
       ],
       (inseridoNaAba ? "Salvo em Formulário e aba " + poloSelecionado + "." : "Salvo só na Formulário.") +
-        (avisoLog ? " ⚠️ " + avisoLog : ""),
+        (avisoLog ? " ⚠️ " + avisoLog : "") +
+        (avisoRestricoes ? " ⚠️ " + avisoRestricoes : ""),
       "sucesso"
     );
   } catch (error) {
@@ -3475,6 +3714,7 @@ async function salvarAudienciaEdicao() {
   var idEditado = audienciaEmEdicao.id;
   var salvou = false;
   var avisoLog = "";
+  var avisoRestricoes = "";
 
   definirProcessando(true);
   try {
@@ -3537,6 +3777,8 @@ async function salvarAudienciaEdicao() {
       ) {
         return;
       }
+
+      if (!(await validarRestricoesAntesDeSalvar(context, varaFinal))) return;
 
       if (await processoJaExiste(context, sheet, digitos, idEditado)) {
         exibirMensagem("Processo já está em outra audiência.", "erro");
@@ -3822,6 +4064,7 @@ async function salvarAudienciaEdicao() {
       );
 
       avisoLog = avisoAuditoria(autor, logRegistrado);
+      avisoRestricoes = await salvarRestricoesPendentes(context, autor, idEditado);
       salvou = true;
     });
 
@@ -3843,7 +4086,8 @@ async function salvarAudienciaEdicao() {
         "<strong>Entrevistador(es):</strong> " + entrevistadorFinal,
         "<strong>Status:</strong> " + statusFinal,
       ],
-      "Alterações gravadas." + (avisoLog ? " ⚠️ " + avisoLog : ""),
+      "Alterações gravadas." + (avisoLog ? " ⚠️ " + avisoLog : "") +
+        (avisoRestricoes ? " ⚠️ " + avisoRestricoes : ""),
       "sucesso"
     );
   } catch (error) {
