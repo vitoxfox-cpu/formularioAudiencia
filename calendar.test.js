@@ -133,6 +133,12 @@ test("recomenda encaixe no dia e equilibra a carga entre candidatos", () => {
     entrevistador: "Victor/Melissa",
     status: "CONFIRMADO",
   }];
+  elements.timeInput.value = "";
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Victor");
+
+  elements.timeInput.value = "16:00";
   select.value = "";
   app.atualizarSelectEntrevistador();
   assert.equal(select.value, "Victor");
@@ -161,6 +167,24 @@ test("recomenda encaixe no dia e equilibra a carga entre candidatos", () => {
   app.atualizarSelectEntrevistador();
   assert.equal(select.value, "Marina");
 
+  app.entrevistadoresData = [app.entrevistadoresData.find((e) => e.nome === "Victor")];
+  app.audienciasCache = [app.audienciasCache[0]];
+  select.value = "";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "");
+  select.value = "Victor";
+  app.atualizarSelectEntrevistador();
+  assert.equal(select.value, "Victor");
+
+  app.entrevistadoresData = [
+    { nome: "Marina", tipo: "INTERNO", disponibilidade: "DISPONÍVEL", polos: "A", dias: "Segunda", qtdCancelado: 0, qtdMarcado: 0, qtdRealizado: 0 },
+    { nome: "Victor", tipo: "CAD-EXTERNO", disponibilidade: "DISPONÍVEL", polos: "A", dias: "Segunda", qtdCancelado: 3, qtdMarcado: 4, qtdRealizado: 8 },
+    { nome: "Melissa", tipo: "CAD-EXTERNO", disponibilidade: "DISPONÍVEL", polos: "A", dias: "Segunda", qtdCancelado: 1, qtdMarcado: 5, qtdRealizado: 8 },
+  ];
+  app.audienciasCache.push({
+    id: "3", data: "05/01/2099", hora: "10:00/11:00", polo: "A",
+    entrevistador: "Victor", status: "CONFIRMADO",
+  });
   elements.timeInput.value = "16:00";
   app.audienciasCache.push({
     id: "2", data: "05/01/2099", hora: "09:00/10:00", polo: "B",

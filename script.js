@@ -795,7 +795,6 @@ function atualizarSelectEntrevistador() {
   } else {
     var dataBR = converterParaBR(dataISO);
     var hora = document.getElementById("timeInput").value;
-    var horaValida = calcularIntervalo(hora) !== "";
     var audienciasDia = audienciasAgendadas(dataBR, polo);
     var avaliados = entrevistadoresData.map(function (e) {
       var conflitos = verificarConflitosEntrevistador(e.nome, dataBR, polo, hora);
@@ -810,7 +809,7 @@ function atualizarSelectEntrevistador() {
         res: calcularScore(e, polo, dataBR),
         conflitos: conflitos,
         quantidadeNoDia: quantidadeNoDia,
-        encaixe: horaValida && quantidadeNoDia === 1 && conflitos.polos.length === 0 &&
+        encaixe: quantidadeNoDia === 1 && conflitos.polos.length === 0 &&
           conflitos.horarios.length === 0 && conflitos.horariosInvalidos.length === 0
       };
     });
@@ -891,7 +890,7 @@ function atualizarSelectEntrevistador() {
       if (entrevistadoresSelecionadosAudiencia.indexOf(item.ent.nome) !== -1) return false;
 
       return item.quantidadeNoDia < 2 && item.conflitos.polos.length === 0 &&
-        item.conflitos.horariosInvalidos.length === 0;
+        item.conflitos.horarios.length === 0 && item.conflitos.horariosInvalidos.length === 0;
     });
 
     if (proximoIndicado) {
