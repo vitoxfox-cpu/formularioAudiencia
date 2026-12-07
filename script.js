@@ -1291,7 +1291,7 @@ async function carregarTudoInicial() {
       restricoesVara = await lerRestricoesVara(context);
 
       var rangePolos = formSheet.getRange("AD2:AD30");
-      var rangeDiasNaoUteis = formSheet.getRange("AB2:AB30");
+      var rangeDiasNaoUteis = formSheet.getRange("AB2:AB1000");
       var rangeVaras = cadSheet.getRange("AA2:AB1000");
       var rangeComp = cadSheet.getRange("AC2:AC1000");
       var rangeEnt = cadSheet.getRange("A2:J1000");
@@ -3273,7 +3273,7 @@ async function salvarData() {
     await Excel.run(async function (context) {
       var sheet = context.workbook.worksheets.getItem("Formulário");
 
-      var rangeF = sheet.getRange("AB2:AB30");
+      var rangeF = sheet.getRange("AB2:AB1000");
       rangeF.load("values, text");
       await context.sync();
       diasNaoUteis = datasNaoUteisDoRange(rangeF);
@@ -3721,7 +3721,7 @@ async function salvarAudienciaEdicao() {
     await Excel.run(async function (context) {
       var sheet = context.workbook.worksheets.getItem("Formulário");
 
-      var rangeF = sheet.getRange("AB2:AB30");
+      var rangeF = sheet.getRange("AB2:AB1000");
       rangeF.load("values, text");
       await context.sync();
       diasNaoUteis = datasNaoUteisDoRange(rangeF);
