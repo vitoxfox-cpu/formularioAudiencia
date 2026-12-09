@@ -342,3 +342,37 @@ test("cadastro revela etapas válidas em sequência sem apagar dados; edição m
   assert.equal(visivel("btnSalvar"), true);
   assert.equal(elements.btnSalvar.disabled, true);
 });
+
+test("eventos opcionais registram estados anteriores e posteriores sem afetar o fluxo atual", async () => {
+  const app = carregarScript();
+  const cabecalho = ["IdEvento", "IdAudiencia", "Tipo", "Momento", "Autor", "Antes", "Depois", "CamposAlterados"];
+  const linhas = [];
+  const tabela = {
+    getHeaderRowRange: () => ({ load() {}, values: [cabecalho] }),
+    rows: { add(_index, valores) { linhas.push(...valores); } },
+  };
+  const context = {
+    workbook: { tables: { getItem(nome) { assert.equal(nome, "EventosAudiencia"); return tabela; } } },
+    sync: async () => {},
+  };
+  const anterior = app.estadoEventoAudiencia([
+    "001", "", "", "29/01/2099", "13:00/14:00", "Polo", "Vara", "v@example.test",
+    "Competência", "001", "Pessoa", "08", "NÃO", "Ana", "a@example.test", "PENDENTE",
+  ]);
+  const posterior = { ...anterior, entrevistador: "Bruno", emailEntrevistador: "b@example.test", hora: "15:00/16:00" };
+  assert.equal(await app.registrarEventoAudiencia({}, "001", "Autor", anterior, posterior), true);
+  assert.equal(linhas.length, 0);
+  app.ATIVAR_REGISTRO_EVENTOS = true;
+  app.window.crypto = { getRandomValues(array) { array.fill(123); } };
+  assert.equal(await app.registrarEventoAudiencia(context, "001", "Autor", anterior, anterior), true);
+  assert.equal(linhas.length, 0);
+  assert.equal(await app.registrarEventoAudiencia(context, "001", "Autor", anterior, posterior), true);
+  assert.equal(linhas[0][1], "001");
+  assert.equal(linhas[0][2], "EDITAR");
+  assert.equal(JSON.parse(linhas[0][5]).entrevistador, "Ana");
+  assert.equal(JSON.parse(linhas[0][6]).entrevistador, "Bruno");
+  assert.deepEqual(JSON.parse(linhas[0][7]), ["hora", "entrevistador", "emailEntrevistador"]);
+  cabecalho[0] = "inválido";
+  assert.equal(await app.registrarEventoAudiencia(context, "001", "Autor", null, posterior), false);
+  assert.match(app.avisoEventoAudiencia(false), /a audiência foi salva/i);
+});
