@@ -2606,8 +2606,60 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
     await context.sync();
 
     if (payloadComentario) {
+      var comments = s.comments;
+      comments.load("items/content");
+      await context.sync();
+      var pendentes = [];
+      comments.items.forEach(function (comentario) {
+        var local = comentario.getLocation();
+        local.load("rowIndex, columnIndex");
+        pendentes.push({ comentario: comentario, local: local });
+      });
+      await context.sync();
+      pendentes = pendentes.filter(function (item) {
+        if (item.local.columnIndex !== 0 || item.local.rowIndex === 0) return false;
+        var conteudo = String(item.comentario.content || "").trim();
+        if (conteudo.charAt(0) !== "{") return false;
+        var dados;
+        try {
+          dados = JSON.parse(conteudo);
+        } catch (error) {
+          throw new Error("Comentário de log com JSON inválido; confira a aba Logs.");
+        }
+        if (!dados || String(dados.id || "") !== String(payloadComentario.id || "")) return false;
+        if (dados.evento !== "CRIAR_AUDIENCIA" && dados.evento !== "EDITAR_AUDIENCIA") {
+          throw new Error("Comentário pendente com tipo desconhecido; confira a aba Logs.");
+        }
+        item.dados = dados;
+        return true;
+      });
+      pendentes.sort(function (a, b) { return b.local.rowIndex - a.local.rowIndex; });
+      if (pendentes.length) {
+        var primeiro = pendentes[0].dados;
+        if (primeiro.versao === 2 && !primeiro.origemDesconhecida && primeiro.depois &&
+            (primeiro.evento === "CRIAR_AUDIENCIA" ? primeiro.antes === null : !!primeiro.antes)) {
+          payloadComentario.antes = primeiro.antes;
+          payloadComentario.evento = primeiro.evento;
+          payloadComentario.camposAlterados = camposAlteradosEvento(primeiro.antes, payloadComentario.depois);
+          payloadComentario.origemDesconhecida = false;
+          if (primeiro.antes) {
+            payloadComentario.mudancas = {};
+            payloadComentario.camposAlterados.forEach(function (campo) {
+              payloadComentario.mudancas[campo] = { de: primeiro.antes[campo], para: payloadComentario.depois[campo] };
+            });
+            payloadComentario.trocaEntrevistador = payloadComentario.mudancas.entrevistador || null;
+            payloadComentario.trocaPolo = payloadComentario.mudancas.polo || null;
+            payloadComentario.emailDe = primeiro.antes.emailEntrevistador;
+            payloadComentario.emailPara = payloadComentario.depois.emailEntrevistador;
+          }
+        } else {
+          payloadComentario.origemDesconhecida = true;
+        }
+      }
       s.comments.add("A2", JSON.stringify(payloadComentario));
       await context.sync();
+      pendentes.forEach(function (item) { item.comentario.delete(); });
+      if (pendentes.length) await context.sync();
     }
 
     if (estava) {

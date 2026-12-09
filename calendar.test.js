@@ -343,9 +343,18 @@ test("cadastro revela etapas válidas em sequência sem apagar dados; edição m
   assert.equal(elements.btnSalvar.disabled, true);
 });
 
-test("log preserva comentários de alterações anteriores da mesma audiência", async () => {
+test("log consolida comentários pendentes mantendo origem e destino", async () => {
   const app = carregarScript();
-  const comentarios = [{ conteudo: '{"id":"001"}' }];
+  const comentarios = [];
+  function adicionar(dados, rowIndex) {
+    const comentario = {
+      content: JSON.stringify(dados), rowIndex, removido: false,
+      getLocation() { return { rowIndex: this.rowIndex, columnIndex: 0, load() {} }; },
+      delete() { this.removido = true; },
+    };
+    comentarios.push(comentario);
+    return comentario;
+  }
   const sheet = {
     isNullObject: false,
     load() {},
@@ -354,12 +363,14 @@ test("log preserva comentários de alterações anteriores da mesma audiência",
       if (endereco === "A:A") return { getUsedRangeOrNullObject() {
         return { load() {}, isNullObject: false, values: [["Data"], ["antigo"]] };
       } };
-      if (endereco === "2:2") return { insert() {} };
+      if (endereco === "2:2") return { insert() { comentarios.forEach((c) => c.rowIndex++); } };
       if (endereco === "A2:F2") return { set values(_v) {} };
       throw new Error("Faixa inesperada: " + endereco);
     },
     comments: {
-      add(_local, conteudo) { comentarios.push({ conteudo }); },
+      load() {},
+      get items() { return comentarios.filter((c) => !c.removido); },
+      add(_local, conteudo) { adicionar(JSON.parse(conteudo), 1); },
     },
   };
   app.Excel = { InsertShiftDirection: { down: "down" } };
@@ -372,11 +383,37 @@ test("log preserva comentários de alterações anteriores da mesma audiência",
     "Competência", "001", "Pessoa", "08", "NÃO", "Ana", "a@example.test", "PENDENTE",
   ]);
   const posterior = { ...anterior, entrevistador: "Bruno", emailEntrevistador: "b@example.test", hora: "15:00/16:00" };
-  const campos = app.camposAlteradosEvento(anterior, posterior);
-  const payload = { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: posterior, camposAlterados: campos };
+  const final = { ...posterior, entrevistador: "Carla", emailEntrevistador: "c@example.test" };
+  const antigo = adicionar({ id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: posterior }, 2);
+  const intermediario = adicionar({ id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: posterior, depois: final }, 1);
+  const outro = adicionar({ id: "002", evento: "CRIAR_AUDIENCIA", versao: 2, antes: null, depois: anterior }, 3);
+  const payload = { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: posterior, depois: final };
   assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "001", "Autor", "", payload), true);
-  assert.equal(comentarios.length, 2);
-  assert.equal(JSON.parse(comentarios[0].conteudo).id, "001");
-  assert.equal(JSON.parse(comentarios[1].conteudo).depois.entrevistador, "Bruno");
-  assert.deepEqual(Array.from(campos), ["hora", "entrevistador", "emailEntrevistador"]);
+  assert.equal(antigo.removido, true);
+  assert.equal(intermediario.removido, true);
+  assert.equal(outro.removido, false);
+  const resultado = JSON.parse(comentarios.at(-1).content);
+  assert.equal(resultado.antes.entrevistador, "Ana");
+  assert.equal(resultado.depois.entrevistador, "Carla");
+  assert.equal(resultado.trocaEntrevistador.de, "Ana");
+  assert.equal(resultado.trocaEntrevistador.para, "Carla");
+  assert.equal(resultado.emailDe, "a@example.test");
+  assert.deepEqual(resultado.camposAlterados, ["hora", "entrevistador", "emailEntrevistador"]);
+  assert.equal(resultado.origemDesconhecida, false);
+
+  const criacao = adicionar({ id: "003", evento: "CRIAR_AUDIENCIA", versao: 2, antes: null, depois: anterior }, 5);
+  const editarCriacao = { id: "003", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: final };
+  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "003", "Autor", "", editarCriacao), true);
+  assert.equal(criacao.removido, true);
+  assert.equal(JSON.parse(comentarios.at(-1).content).evento, "CRIAR_AUDIENCIA");
+  assert.equal(JSON.parse(comentarios.at(-1).content).antes, null);
+
+  adicionar({ id: "004", evento: "EDITAR_AUDIENCIA" }, 7);
+  const legado = { id: "004", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: final };
+  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "004", "Autor", "", legado), true);
+  assert.equal(JSON.parse(comentarios.at(-1).content).origemDesconhecida, true);
+  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "004", "Autor", "", {
+    id: "004", evento: "EDITAR_AUDIENCIA", versao: 2, antes: final, depois: anterior,
+  }), true);
+  assert.equal(JSON.parse(comentarios.at(-1).content).origemDesconhecida, true);
 });
