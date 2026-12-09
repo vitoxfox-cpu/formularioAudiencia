@@ -14,24 +14,35 @@ interface EstadoAudiencia {
   status: string;
 }
 
-interface EventoAudiencia {
-  idEvento: string;
-  idAudiencia: string;
-  tipo: string;
-  momento: string;
-  autor: string;
+interface DadosComentario {
+  id: string;
+  evento: string;
+  versao?: number;
+  antes?: EstadoAudiencia | null;
+  depois?: EstadoAudiencia;
+  camposAlterados?: string[];
+}
+
+interface ComentarioLido {
+  idComentario: string;
+  conteudo: string;
+}
+
+interface EventoLido {
+  idComentario: string;
+  evento: string;
+  versao: number;
   antes: EstadoAudiencia | null;
-  depois: EstadoAudiencia;
+  depois: EstadoAudiencia | null;
   camposAlterados: string[];
+  legado: boolean;
 }
 
-interface GrupoAudiencia {
+interface AudienciaLida {
   idAudiencia: string;
-  eventos: EventoAudiencia[];
-}
-
-interface ResultadoLeitura {
-  audiencias: GrupoAudiencia[];
+  eventos: EventoLido[];
+  comentarios: ComentarioLido[];
+  possuiEventosLegados: boolean;
 }
 
 function estadoValido(estado: EstadoAudiencia): boolean {
@@ -46,66 +57,73 @@ function estadoValido(estado: EstadoAudiencia): boolean {
 }
 
 function main(workbook: ExcelScript.Workbook): string {
-  const tabela = workbook.getTable("EventosAudiencia");
-  if (!tabela) throw new Error("Tabela EventosAudiencia não encontrada.");
+  const logs = workbook.getWorksheet("Logs");
+  if (!logs) throw new Error("A aba Logs não foi encontrada.");
 
-  const cabecalho = tabela.getHeaderRowRange().getTexts()[0];
-  const esperado: string[] = [
-    "IdEvento", "IdAudiencia", "Tipo", "Momento", "Autor", "Antes", "Depois", "CamposAlterados"
-  ];
-  if (cabecalho.length !== esperado.length) throw new Error("Cabeçalho da tabela EventosAudiencia inválido.");
-  for (let i = 0; i < esperado.length; i++) {
-    if (cabecalho[i] !== esperado[i]) throw new Error("Cabeçalho da tabela EventosAudiencia inválido.");
+  const comentarios = logs.getComments();
+  const ordenados: ExcelScript.Comment[] = [];
+  for (let i = 0; i < comentarios.length; i++) {
+    const local = comentarios[i].getLocation();
+    if (local.getColumnIndex() === 0 && local.getRowIndex() > 0) {
+      ordenados.push(comentarios[i]);
+    }
   }
+  ordenados.sort(function (a: ExcelScript.Comment, b: ExcelScript.Comment): number {
+    return b.getLocation().getRowIndex() - a.getLocation().getRowIndex();
+  });
 
-  const resultado: ResultadoLeitura = { audiencias: [] };
-  if (tabela.getRowCount() === 0) return JSON.stringify(resultado);
-
-  const linhas = tabela.getRangeBetweenHeaderAndTotal().getTexts();
-  const idsLidos: string[] = [];
-  for (let i = 0; i < linhas.length; i++) {
-    const linha = linhas[i];
-    const idEvento = linha[0].trim();
-    const idAudiencia = linha[1].trim();
-    const tipo = linha[2].trim();
-    if (!idEvento || !idAudiencia || (tipo !== "CRIAR" && tipo !== "EDITAR")) {
-      throw new Error("Evento inválido na linha " + (i + 2) + " da tabela EventosAudiencia.");
-    }
-    if (idsLidos.indexOf(idEvento) !== -1) throw new Error("ID de evento duplicado: " + idEvento);
-    idsLidos.push(idEvento);
-
-    let antes: EstadoAudiencia | null;
-    let depois: EstadoAudiencia;
-    let campos: string[];
+  const audiencias: AudienciaLida[] = [];
+  for (let i = 0; i < ordenados.length; i++) {
+    const comentario = ordenados[i];
+    const conteudo = comentario.getContent();
+    let dados: DadosComentario;
     try {
-      antes = JSON.parse(linha[5]) as EstadoAudiencia | null;
-      depois = JSON.parse(linha[6]) as EstadoAudiencia;
-      campos = JSON.parse(linha[7]) as string[];
+      dados = JSON.parse(conteudo) as DadosComentario;
     } catch (erro) {
-      throw new Error("JSON inválido no evento " + idEvento + ".");
+      throw new Error("Comentário inválido na linha " + (comentario.getLocation().getRowIndex() + 1) + " de Logs.");
     }
-    if ((tipo === "CRIAR" && antes !== null) ||
-        (tipo === "EDITAR" && (!antes || !estadoValido(antes))) ||
-        !estadoValido(depois) || !Array.isArray(campos) ||
-        !campos.every(function (campo: string): boolean { return typeof campo === "string"; })) {
-      throw new Error("Dados inválidos no evento " + idEvento + ".");
+    if (!dados || typeof dados.id !== "string" || !dados.id.trim() ||
+        (dados.evento !== "CRIAR_AUDIENCIA" && dados.evento !== "EDITAR_AUDIENCIA")) {
+      throw new Error("Comentário de audiência inválido na linha " + (comentario.getLocation().getRowIndex() + 1) + " de Logs.");
+    }
+    const legado = dados.versao !== 2;
+    let antes: EstadoAudiencia | null = null;
+    let depois: EstadoAudiencia | null = null;
+    let campos: string[] = [];
+    if (!legado) {
+      if (!dados.depois || !estadoValido(dados.depois) || !Array.isArray(dados.camposAlterados) ||
+          (dados.evento === "CRIAR_AUDIENCIA" && dados.antes !== null) ||
+          (dados.evento === "EDITAR_AUDIENCIA" && (!dados.antes || !estadoValido(dados.antes)))) {
+        throw new Error("Dados incompletos no comentário " + comentario.getId() + ".");
+      }
+      for (let j = 0; j < dados.camposAlterados.length; j++) {
+        if (typeof dados.camposAlterados[j] !== "string") {
+          throw new Error("Campos inválidos no comentário " + comentario.getId() + ".");
+        }
+      }
+      antes = dados.antes || null;
+      depois = dados.depois;
+      campos = dados.camposAlterados;
     }
 
-    let grupo: GrupoAudiencia | undefined;
-    for (let j = 0; j < resultado.audiencias.length; j++) {
-      if (resultado.audiencias[j].idAudiencia === idAudiencia) {
-        grupo = resultado.audiencias[j];
+    let grupo: AudienciaLida | undefined;
+    for (let j = 0; j < audiencias.length; j++) {
+      if (audiencias[j].idAudiencia === dados.id.trim()) {
+        grupo = audiencias[j];
         break;
       }
     }
     if (!grupo) {
-      grupo = { idAudiencia: idAudiencia, eventos: [] };
-      resultado.audiencias.push(grupo);
+      grupo = { idAudiencia: dados.id.trim(), eventos: [], comentarios: [], possuiEventosLegados: false };
+      audiencias.push(grupo);
     }
+    const idComentario = comentario.getId();
     grupo.eventos.push({
-      idEvento: idEvento, idAudiencia: idAudiencia, tipo: tipo, momento: linha[3],
-      autor: linha[4], antes: antes, depois: depois, camposAlterados: campos
+      idComentario: idComentario, evento: dados.evento, versao: legado ? 1 : 2,
+      antes: antes, depois: depois, camposAlterados: campos, legado: legado
     });
+    grupo.comentarios.push({ idComentario: idComentario, conteudo: conteudo });
+    if (legado) grupo.possuiEventosLegados = true;
   }
-  return JSON.stringify(resultado);
+  return JSON.stringify({ audiencias: audiencias });
 }

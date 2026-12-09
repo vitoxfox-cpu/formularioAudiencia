@@ -4,54 +4,92 @@ const fs = require("node:fs");
 const vm = require("node:vm");
 const { stripTypeScriptTypes } = require("node:module");
 
-const source = fs.readFileSync(__dirname + "/LerEventosAudiencia.ts", "utf8");
-const script = stripTypeScriptTypes(source, { mode: "strip" });
-const app = vm.createContext({});
-vm.runInContext(script, app);
-
-const colunas = ["IdEvento", "IdAudiencia", "Tipo", "Momento", "Autor", "Antes", "Depois", "CamposAlterados"];
+function carregar(nome) {
+  const source = fs.readFileSync(__dirname + "/" + nome + ".ts", "utf8");
+  const app = vm.createContext({});
+  vm.runInContext(stripTypeScriptTypes(source, { mode: "strip" }), app);
+  return app;
+}
+const ler = carregar("LerEventosAudiencia");
+const remover = carregar("RemoverComentariosProcessados");
 const estado = {
   data: "29/01/2099", hora: "13:00/14:00", polo: "Polo", vara: "Vara", contatoVara: "",
   competencia: "", processo: "001", vitimas: "", idades: "", adaptacao: "NÃO",
   entrevistador: "Ana", emailEntrevistador: "a@example.test", status: "PENDENTE",
 };
-function linha(id, audiencia, tipo, antes, depois, campos) {
-  return [id, audiencia, tipo, "2099-01-01T10:00:00Z", "Autor",
-    JSON.stringify(antes), JSON.stringify(depois), JSON.stringify(campos)];
+function comentario(id, row, dados, col = 0) {
+  let conteudo = JSON.stringify(dados);
+  return {
+    removed: false,
+    getId() { return id; },
+    getContent() { return conteudo; },
+    setContent(texto) { conteudo = texto; },
+    getLocation() { return { getRowIndex: () => row, getColumnIndex: () => col }; },
+    delete() { this.removed = true; },
+  };
 }
-function workbook(linhas, cabecalho = colunas) {
-  return { getTable() { return {
-    getHeaderRowRange: () => ({ getTexts: () => [cabecalho] }),
-    getRowCount: () => linhas.length,
-    getRangeBetweenHeaderAndTotal: () => ({ getTexts: () => linhas }),
-  }; } };
+function workbook(comentarios) {
+  return { getWorksheet(nome) {
+    assert.equal(nome, "Logs");
+    return { getComments() { return comentarios.filter((c) => !c.removed); } };
+  } };
 }
 
-test("agrupa eventos sem apagá-los, preservando estados e IDs com zeros", () => {
+test("lê agrupado e em ordem histórica sem excluir comentários", () => {
   const bruno = { ...estado, entrevistador: "Bruno" };
   const carla = { ...estado, entrevistador: "Carla" };
-  const linhas = [
-    linha("e1", "001", "CRIAR", null, estado, ["entrevistador"]),
-    linha("e2", "002", "CRIAR", null, estado, ["entrevistador"]),
-    linha("e3", "001", "EDITAR", estado, bruno, ["entrevistador"]),
-    linha("e4", "001", "EDITAR", bruno, carla, ["entrevistador"]),
+  const comentarios = [
+    comentario("c4", 1, { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: bruno, depois: carla, camposAlterados: ["entrevistador"] }),
+    comentario("c3", 2, { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: estado, depois: bruno, camposAlterados: ["entrevistador"] }),
+    comentario("c2", 3, { id: "002", evento: "CRIAR_AUDIENCIA" }),
+    comentario("c1", 4, { id: "001", evento: "CRIAR_AUDIENCIA", versao: 2, antes: null, depois: estado, camposAlterados: ["entrevistador"] }),
+    comentario("outro", 1, { irrelevante: true }, 2),
   ];
-  const resultado = JSON.parse(app.main(workbook(linhas)));
+  const resultado = JSON.parse(ler.main(workbook(comentarios)));
   assert.equal(resultado.audiencias.length, 2);
-  assert.equal(resultado.audiencias[0].idAudiencia, "001");
-  assert.deepEqual(resultado.audiencias[0].eventos.map((e) => e.idEvento), ["e1", "e3", "e4"]);
-  assert.equal(resultado.audiencias[0].eventos[2].antes.entrevistador, "Bruno");
-  assert.equal(resultado.audiencias[0].eventos[2].depois.entrevistador, "Carla");
-  assert.equal(linhas.length, 4);
-  assert.deepEqual(JSON.parse(app.main(workbook([]))), { audiencias: [] });
+  const primeiro = resultado.audiencias[0];
+  assert.equal(primeiro.idAudiencia, "001");
+  assert.deepEqual(primeiro.eventos.map((e) => e.idComentario), ["c1", "c3", "c4"]);
+  assert.equal(primeiro.eventos[0].antes, null);
+  assert.equal(primeiro.eventos[2].antes.entrevistador, "Bruno");
+  assert.equal(primeiro.eventos[2].depois.entrevistador, "Carla");
+  assert.equal(resultado.audiencias[1].possuiEventosLegados, true);
+  assert.equal(comentarios.some((c) => c.removed), false);
+  assert.deepEqual(JSON.parse(ler.main(workbook([]))), { audiencias: [] });
 });
 
-test("não ignora eventos malformados nem IDs duplicados", () => {
-  const evento = linha("e1", "001", "CRIAR", null, estado, ["entrevistador"]);
-  assert.throws(() => app.main(workbook([evento, evento])), /duplicado/);
-  const malformado = [...evento];
-  malformado[6] = "{";
-  assert.throws(() => app.main(workbook([malformado])), /JSON inválido/);
-  assert.throws(() => app.main(workbook([], ["Outro"])), /Cabeçalho/);
-  assert.throws(() => app.main({ getTable() { return undefined; } }), /não encontrada/);
+test("exige correção de comentário inválido em vez de descartá-lo", () => {
+  const c = comentario("a", 1, { id: "001", evento: "CRIAR_AUDIENCIA", versao: 2 });
+  assert.throws(() => ler.main(workbook([c])), /incompletos/);
+  c.setContent("inválido");
+  assert.throws(() => ler.main(workbook([c])), /Comentário inválido/);
+  assert.equal(c.removed, false);
+});
+
+test("remove só os comentários lidos e mantém alteração que chegou depois", () => {
+  const criar = comentario("a", 2, { id: "001", evento: "CRIAR_AUDIENCIA" });
+  const editar = comentario("b", 1, { id: "001", evento: "EDITAR_AUDIENCIA" });
+  const outros = [criar, editar];
+  const wb = workbook(outros);
+  const snapshot = JSON.parse(ler.main(wb)).audiencias[0];
+  const novo = comentario("c", 1, { id: "001", evento: "EDITAR_AUDIENCIA" });
+  outros.push(novo);
+  const resultado = JSON.parse(remover.main(wb, "001", JSON.stringify(snapshot.comentarios)));
+  assert.equal(resultado.removidos, 2);
+  assert.equal(novo.removed, false);
+  const repeticao = JSON.parse(remover.main(wb, "001", JSON.stringify(snapshot.comentarios)));
+  assert.equal(repeticao.removidos, 0);
+  assert.deepEqual(repeticao.jaAusentes, ["a", "b"]);
+});
+
+test("falha antes de remover se houver conteúdo alterado ou audiência errada", () => {
+  const a = comentario("a", 2, { id: "001", evento: "CRIAR_AUDIENCIA" });
+  const b = comentario("b", 1, { id: "001", evento: "EDITAR_AUDIENCIA" });
+  const wb = workbook([a, b]);
+  const snapshot = JSON.parse(ler.main(wb)).audiencias[0].comentarios;
+  b.setContent(JSON.stringify({ id: "001", evento: "EDITAR_AUDIENCIA", alterado: true }));
+  assert.throws(() => remover.main(wb, "001", JSON.stringify(snapshot)), /foi alterado/);
+  assert.equal(a.removed, false);
+  assert.throws(() => remover.main(wb, "002", JSON.stringify(snapshot)), /não pertence/);
+  assert.throws(() => remover.main(wb, "001", "[]"), /lista/);
 });

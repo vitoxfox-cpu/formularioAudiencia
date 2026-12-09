@@ -44,7 +44,6 @@ var diasEspecificosSelecionados = [];
 var entrevistadoresSelecionadosAudiencia = [];
 
 var ATIVAR_DISTRIBUICAO = true;
-var ATIVAR_REGISTRO_EVENTOS = false;
 var PROCESSO_SEPARADORES = [7, 10, 15, 17];
 var SENHA_ABA = "321bob321";
 
@@ -2607,30 +2606,6 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
     await context.sync();
 
     if (payloadComentario) {
-      var idNovo = payloadComentario.id ? String(payloadComentario.id) : "";
-      if (idNovo) {
-        var comments = s.comments;
-        comments.load("items/content");
-        await context.sync();
-
-        var apagou = false;
-        for (var i = 0; i < comments.items.length; i++) {
-          var c = comments.items[i];
-          var conteudo = String(c.content || "").trim();
-          if (conteudo.indexOf("{") !== 0) continue;
-          try {
-            var parsed = JSON.parse(conteudo);
-            if (parsed && String(parsed.id) === idNovo) {
-              c.delete();
-              apagou = true;
-            }
-          } catch (e) {
-            // comentário malformado
-          }
-        }
-        if (apagou) await context.sync();
-      }
-
       s.comments.add("A2", JSON.stringify(payloadComentario));
       await context.sync();
     }
@@ -2669,38 +2644,6 @@ function camposAlteradosEvento(antes, depois) {
   return Object.keys(depois).filter(function (campo) {
     return !antes || antes[campo] !== depois[campo];
   });
-}
-
-async function registrarEventoAudiencia(context, id, autor, antes, depois) {
-  if (!ATIVAR_REGISTRO_EVENTOS) return true;
-  var campos = camposAlteradosEvento(antes, depois);
-  if (antes && campos.length === 0) return true;
-  try {
-    var aleatorio = new Uint8Array(16);
-    window.crypto.getRandomValues(aleatorio);
-    var idEvento = Array.from(aleatorio).map(function (valor) {
-      return valor.toString(16).padStart(2, "0");
-    }).join("");
-    var tabela = context.workbook.tables.getItem("EventosAudiencia");
-    var cabecalho = tabela.getHeaderRowRange();
-    cabecalho.load("values");
-    await context.sync();
-    var esperado = ["IdEvento", "IdAudiencia", "Tipo", "Momento", "Autor", "Antes", "Depois", "CamposAlterados"];
-    if (cabecalho.values[0].length !== esperado.length || esperado.some(function (nome, i) {
-      return cabecalho.values[0][i] !== nome;
-    })) throw new Error("Cabeçalho da tabela EventosAudiencia inválido.");
-    tabela.rows.add(null, [[idEvento, id, antes ? "EDITAR" : "CRIAR", new Date().toISOString(),
-      autor, JSON.stringify(antes), JSON.stringify(depois), JSON.stringify(campos)]]);
-    await context.sync();
-    return true;
-  } catch (error) {
-    console.error("Erro ao registrar evento de audiência:", error);
-    return false;
-  }
-}
-
-function avisoEventoAudiencia(registrado) {
-  return registrado ? "" : "Não foi possível confirmar o registro do evento. A audiência foi salva; confira os registros antes de repetir a operação.";
 }
 
 async function encontrarFimTabela(context, sheet) {
@@ -3101,7 +3044,6 @@ async function salvarData() {
   var statusInicial = "PENDENTE";
   var salvou = false;
   var avisoLog = "";
-  var avisoEvento = "";
 
   definirProcessando(true);
   try {
@@ -3349,6 +3291,11 @@ async function salvarData() {
         exibirMensagem("Audiência " + novoID + " salva apenas na Formulário.", "sucesso");
       }
 
+      var estadoNovo = estadoEventoAudiencia([
+        novoID, "", "", dataFormatada, intervalo, poloSelecionado, varaFinal,
+        contatoVaraFinal, competenciaFinal, processoFormatado, nomesVitimasFinal,
+        idadesVitimasFinal, adaptacaoFinal, entrevistadorFinal, emailEntrevistadorFinal, statusInicial
+      ]);
       var logRegistrado = await registrarLog(
         context,
         "CRIAR",
@@ -3370,6 +3317,10 @@ async function salvarData() {
         {
           evento: "CRIAR_AUDIENCIA",
           id: novoID,
+          versao: 2,
+          antes: null,
+          depois: estadoNovo,
+          camposAlterados: camposAlteradosEvento(null, estadoNovo),
           processo: processoFormatado,
           polo: poloSelecionado,
           data: dataFormatada,
@@ -3397,14 +3348,6 @@ async function salvarData() {
       );
 
       avisoLog = avisoAuditoria(autor, logRegistrado);
-      if (ATIVAR_REGISTRO_EVENTOS) {
-        var estadoNovo = estadoEventoAudiencia([
-          novoID, "", "", dataFormatada, intervalo, poloSelecionado, varaFinal,
-          contatoVaraFinal, competenciaFinal, processoFormatado, nomesVitimasFinal,
-          idadesVitimasFinal, adaptacaoFinal, entrevistadorFinal, emailEntrevistadorFinal, statusInicial
-        ]);
-        avisoEvento = avisoEventoAudiencia(await registrarEventoAudiencia(context, novoID, autor, null, estadoNovo));
-      }
       salvou = true;
     });
 
@@ -3427,7 +3370,7 @@ async function salvarData() {
         "<strong>Status:</strong> " + statusInicial,
       ],
       (inseridoNaAba ? "Salvo em Formulário e aba " + poloSelecionado + "." : "Salvo só na Formulário.") +
-        (avisoLog ? " ⚠️ " + avisoLog : "") + (avisoEvento ? " ⚠️ " + avisoEvento : ""),
+        (avisoLog ? " ⚠️ " + avisoLog : ""),
       "sucesso"
     );
   } catch (error) {
@@ -3553,7 +3496,6 @@ async function salvarAudienciaEdicao() {
   var idEditado = audienciaEmEdicao.id;
   var salvou = false;
   var avisoLog = "";
-  var avisoEvento = "";
 
   definirProcessando(true);
   try {
@@ -3637,7 +3579,7 @@ async function salvarAudienciaEdicao() {
       var hr = tabela.getHeaderRowRange();
       var range = tabela.getRange();
       hr.load("rowIndex");
-      range.load(ATIVAR_REGISTRO_EVENTOS ? "values, text" : "values");
+      range.load("values, text");
       await context.sync();
 
       var linhaAlvo = -1;
@@ -3658,8 +3600,7 @@ async function salvarAudienciaEdicao() {
         return;
       }
 
-      var estadoAnteriorEvento = ATIVAR_REGISTRO_EVENTOS
-        ? estadoEventoAudiencia(range.values[linhaAlvo], range.text[linhaAlvo]) : null;
+      var estadoAnteriorEvento = estadoEventoAudiencia(range.values[linhaAlvo], range.text[linhaAlvo]);
       var linhaReal = hr.rowIndex + 1 + linhaAlvo;
       var row = sheet.getRange("A" + linhaReal + ":P" + linhaReal);
       row.values = [
@@ -3852,12 +3793,22 @@ async function salvarAudienciaEdicao() {
       registrar("status", audienciaEmEdicao.status, statusFinal);
 
       var entTipoAtual = algumExterno ? "CAD EXTERNO" : "INTERNO";
+      var estadoNovo = estadoEventoAudiencia([
+        idEditado, "", "", dataFormatada, intervalo, poloSelecionado, varaFinal,
+        contatoVaraFinal, competenciaFinal, processoFormatado, nomesVitimasFinal,
+        idadesVitimasFinal, adaptacaoFinal, entrevistadorFinal, emailEntrevistadorFinal, statusFinal
+      ]);
+      var camposEvento = camposAlteradosEvento(estadoAnteriorEvento, estadoNovo);
 
       var payloadEdicao =
-        Object.keys(mudancas).length > 0
+        camposEvento.length > 0
           ? {
               evento: "EDITAR_AUDIENCIA",
               id: idEditado,
+              versao: 2,
+              antes: estadoAnteriorEvento,
+              depois: estadoNovo,
+              camposAlterados: camposEvento,
               processo: processoFormatado,
               polo: poloSelecionado,
               mudancas: mudancas,
@@ -3898,19 +3849,14 @@ async function salvarAudienciaEdicao() {
           " · Entrevistador(es): " +
           entrevistadorFinal +
           " · Status: " +
-          statusFinal,
+          statusFinal +
+          " · Alterações: " + JSON.stringify(camposEvento.map(function (campo) {
+            return { campo: campo, de: estadoAnteriorEvento[campo], para: estadoNovo[campo] };
+          })),
         payloadEdicao
       );
 
       avisoLog = avisoAuditoria(autor, logRegistrado);
-      if (ATIVAR_REGISTRO_EVENTOS) {
-        var estadoNovo = estadoEventoAudiencia([
-          idEditado, "", "", dataFormatada, intervalo, poloSelecionado, varaFinal,
-          contatoVaraFinal, competenciaFinal, processoFormatado, nomesVitimasFinal,
-          idadesVitimasFinal, adaptacaoFinal, entrevistadorFinal, emailEntrevistadorFinal, statusFinal
-        ]);
-        avisoEvento = avisoEventoAudiencia(await registrarEventoAudiencia(context, idEditado, autor, estadoAnteriorEvento, estadoNovo));
-      }
       salvou = true;
     });
 
@@ -3932,7 +3878,7 @@ async function salvarAudienciaEdicao() {
         "<strong>Entrevistador(es):</strong> " + entrevistadorFinal,
         "<strong>Status:</strong> " + statusFinal,
       ],
-      "Alterações gravadas." + (avisoLog ? " ⚠️ " + avisoLog : "") + (avisoEvento ? " ⚠️ " + avisoEvento : ""),
+      "Alterações gravadas." + (avisoLog ? " ⚠️ " + avisoLog : ""),
       "sucesso"
     );
   } catch (error) {

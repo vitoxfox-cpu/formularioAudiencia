@@ -343,16 +343,28 @@ test("cadastro revela etapas válidas em sequência sem apagar dados; edição m
   assert.equal(elements.btnSalvar.disabled, true);
 });
 
-test("eventos opcionais registram estados anteriores e posteriores sem afetar o fluxo atual", async () => {
+test("log preserva comentários de alterações anteriores da mesma audiência", async () => {
   const app = carregarScript();
-  const cabecalho = ["IdEvento", "IdAudiencia", "Tipo", "Momento", "Autor", "Antes", "Depois", "CamposAlterados"];
-  const linhas = [];
-  const tabela = {
-    getHeaderRowRange: () => ({ load() {}, values: [cabecalho] }),
-    rows: { add(_index, valores) { linhas.push(...valores); } },
+  const comentarios = [{ conteudo: '{"id":"001"}' }];
+  const sheet = {
+    isNullObject: false,
+    load() {},
+    protection: { protected: false },
+    getRange(endereco) {
+      if (endereco === "A:A") return { getUsedRangeOrNullObject() {
+        return { load() {}, isNullObject: false, values: [["Data"], ["antigo"]] };
+      } };
+      if (endereco === "2:2") return { insert() {} };
+      if (endereco === "A2:F2") return { set values(_v) {} };
+      throw new Error("Faixa inesperada: " + endereco);
+    },
+    comments: {
+      add(_local, conteudo) { comentarios.push({ conteudo }); },
+    },
   };
+  app.Excel = { InsertShiftDirection: { down: "down" } };
   const context = {
-    workbook: { tables: { getItem(nome) { assert.equal(nome, "EventosAudiencia"); return tabela; } } },
+    workbook: { worksheets: { getItemOrNullObject() { return sheet; } } },
     sync: async () => {},
   };
   const anterior = app.estadoEventoAudiencia([
@@ -360,19 +372,11 @@ test("eventos opcionais registram estados anteriores e posteriores sem afetar o 
     "Competência", "001", "Pessoa", "08", "NÃO", "Ana", "a@example.test", "PENDENTE",
   ]);
   const posterior = { ...anterior, entrevistador: "Bruno", emailEntrevistador: "b@example.test", hora: "15:00/16:00" };
-  assert.equal(await app.registrarEventoAudiencia({}, "001", "Autor", anterior, posterior), true);
-  assert.equal(linhas.length, 0);
-  app.ATIVAR_REGISTRO_EVENTOS = true;
-  app.window.crypto = { getRandomValues(array) { array.fill(123); } };
-  assert.equal(await app.registrarEventoAudiencia(context, "001", "Autor", anterior, anterior), true);
-  assert.equal(linhas.length, 0);
-  assert.equal(await app.registrarEventoAudiencia(context, "001", "Autor", anterior, posterior), true);
-  assert.equal(linhas[0][1], "001");
-  assert.equal(linhas[0][2], "EDITAR");
-  assert.equal(JSON.parse(linhas[0][5]).entrevistador, "Ana");
-  assert.equal(JSON.parse(linhas[0][6]).entrevistador, "Bruno");
-  assert.deepEqual(JSON.parse(linhas[0][7]), ["hora", "entrevistador", "emailEntrevistador"]);
-  cabecalho[0] = "inválido";
-  assert.equal(await app.registrarEventoAudiencia(context, "001", "Autor", null, posterior), false);
-  assert.match(app.avisoEventoAudiencia(false), /a audiência foi salva/i);
+  const campos = app.camposAlteradosEvento(anterior, posterior);
+  const payload = { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: posterior, camposAlterados: campos };
+  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "001", "Autor", "", payload), true);
+  assert.equal(comentarios.length, 2);
+  assert.equal(JSON.parse(comentarios[0].conteudo).id, "001");
+  assert.equal(JSON.parse(comentarios[1].conteudo).depois.entrevistador, "Bruno");
+  assert.deepEqual(Array.from(campos), ["hora", "entrevistador", "emailEntrevistador"]);
 });
