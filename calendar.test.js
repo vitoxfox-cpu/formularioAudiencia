@@ -384,10 +384,10 @@ test("log consolida comentários pendentes mantendo origem e destino", async () 
   ]);
   const posterior = { ...anterior, entrevistador: "Bruno", emailEntrevistador: "b@example.test", hora: "15:00/16:00" };
   const final = { ...posterior, entrevistador: "Carla", emailEntrevistador: "c@example.test" };
-  const antigo = adicionar({ id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: posterior }, 2);
-  const intermediario = adicionar({ id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: posterior, depois: final }, 1);
-  const outro = adicionar({ id: "002", evento: "CRIAR_AUDIENCIA", versao: 2, antes: null, depois: anterior }, 3);
-  const payload = { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, antes: posterior, depois: final };
+  const antigo = adicionar({ id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: anterior, depois: posterior }, 2);
+  const intermediario = adicionar({ id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: posterior, depois: final }, 1);
+  const outro = adicionar({ id: "002", evento: "CRIAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: null, depois: anterior }, 3);
+  const payload = { id: "001", evento: "EDITAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: posterior, depois: final };
   assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "001", "Autor", "", payload), true);
   assert.equal(antigo.removido, true);
   assert.equal(intermediario.removido, true);
@@ -401,19 +401,24 @@ test("log consolida comentários pendentes mantendo origem e destino", async () 
   assert.deepEqual(resultado.camposAlterados, ["hora", "entrevistador", "emailEntrevistador"]);
   assert.equal(resultado.origemDesconhecida, false);
 
-  const criacao = adicionar({ id: "003", evento: "CRIAR_AUDIENCIA", versao: 2, antes: null, depois: anterior }, 5);
-  const editarCriacao = { id: "003", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: final };
+  const criacao = adicionar({ id: "003", evento: "CRIAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: null, depois: anterior }, 5);
+  const editarCriacao = { id: "003", evento: "EDITAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: anterior, depois: final };
   assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "003", "Autor", "", editarCriacao), true);
   assert.equal(criacao.removido, true);
   assert.equal(JSON.parse(comentarios.at(-1).content).evento, "CRIAR_AUDIENCIA");
   assert.equal(JSON.parse(comentarios.at(-1).content).antes, null);
 
-  adicionar({ id: "004", evento: "EDITAR_AUDIENCIA" }, 7);
-  const legado = { id: "004", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: final };
-  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "004", "Autor", "", legado), true);
-  assert.equal(JSON.parse(comentarios.at(-1).content).origemDesconhecida, true);
-  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "004", "Autor", "", {
-    id: "004", evento: "EDITAR_AUDIENCIA", versao: 2, antes: final, depois: anterior,
+  const velho = adicionar({ id: "005", evento: "EDITAR_AUDIENCIA", versao: 2, registradoEm: Date.now() - 6 * 60 * 1000, antes: anterior, depois: posterior }, 6);
+  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "005", "Autor", "", {
+    id: "005", evento: "EDITAR_AUDIENCIA", versao: 2, antes: posterior, depois: final,
   }), true);
-  assert.equal(JSON.parse(comentarios.at(-1).content).origemDesconhecida, true);
+  assert.equal(velho.removido, false);
+  assert.equal(JSON.parse(comentarios.at(-1).content).antes.entrevistador, "Bruno");
+
+  const legadoSemHora = adicionar({ id: "004", evento: "EDITAR_AUDIENCIA", versao: 2, antes: anterior, depois: posterior }, 7);
+  assert.equal(await app.registrarLog(context, "EDITAR", "Audiência", "004", "Autor", "", {
+    id: "004", evento: "EDITAR_AUDIENCIA", versao: 2, antes: posterior, depois: final,
+  }), true);
+  assert.equal(legadoSemHora.removido, false);
+  assert.equal(JSON.parse(comentarios.at(-1).content).antes.entrevistador, "Bruno");
 });

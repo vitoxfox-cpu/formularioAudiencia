@@ -2573,6 +2573,9 @@ async function obterAutor(context, sheet) {
   }
 }
 
+// Comentários mais velhos que isso já podem ter sido lidos pelo Office Script e nunca são juntados
+var JANELA_CONSOLIDACAO_MS = 5 * 60 * 1000;
+
 async function registrarLog(context, acao, entidade, referencia, autor, detalhes, payloadComentario) {
   if (payloadComentario === undefined) payloadComentario = null;
   try {
@@ -2630,6 +2633,8 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
         if (dados.evento !== "CRIAR_AUDIENCIA" && dados.evento !== "EDITAR_AUDIENCIA") {
           throw new Error("Comentário pendente com tipo desconhecido; confira a aba Logs.");
         }
+        var idade = Date.now() - Number(dados.registradoEm);
+        if (!isFinite(idade) || idade >= JANELA_CONSOLIDACAO_MS) return false;
         item.dados = dados;
         return true;
       });
@@ -2656,6 +2661,7 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
           payloadComentario.origemDesconhecida = true;
         }
       }
+      payloadComentario.registradoEm = Date.now();
       s.comments.add("A2", JSON.stringify(payloadComentario));
       await context.sync();
       pendentes.forEach(function (item) { item.comentario.delete(); });
