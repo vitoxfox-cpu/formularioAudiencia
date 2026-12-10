@@ -343,6 +343,71 @@ test("cadastro revela etapas válidas em sequência sem apagar dados; edição m
   assert.equal(elements.btnSalvar.disabled, true);
 });
 
+test("edição habilita atualização apenas para mudanças válidas e avisa sobre outro processo igual", () => {
+  const ids = [
+    "btnSalvar", "dataInput", "timeInput", "poloSelect", "novaVaraCheck", "varaSelect",
+    "varaNomeInput", "varaContatoInput", "varaContatoDisplay", "novaCompetenciaCheck",
+    "competenciaSelect", "competenciaNomeInput", "processoInput", "vitimaNomesInput",
+    "vitimaIdadesInput", "adaptacaoDescricaoInput", "statusSelect", "statusMotivoInput", "erroProcesso",
+  ];
+  const elements = Object.fromEntries(ids.map((id) => {
+    const classes = new Set();
+    return [id, {
+      value: "", checked: false, disabled: false, textContent: "",
+      classList: {
+        add(name) { classes.add(name); },
+        remove(name) { classes.delete(name); },
+        toggle(name, force) { if (force) classes.add(name); else classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      },
+    }];
+  }));
+  const radios = [{ value: "SIM", checked: false }, { value: "NÃO", checked: true }];
+  const app = carregarScript({
+    getElementById(id) { return elements[id]; },
+    querySelectorAll() { return radios; },
+  });
+  Object.entries({
+    dataInput: "2099-01-05", timeInput: "14:00", poloSelect: "A", varaSelect: "Vara",
+    varaContatoDisplay: "contato", competenciaSelect: "Criminal", processoInput: "12345678901234567890",
+    vitimaNomesInput: "Ana", vitimaIdadesInput: "8", statusSelect: "CONFIRMADO",
+  }).forEach(([id, value]) => { elements[id].value = value; });
+  app.dadosCalendarioCarregados = true;
+  app.modoEdicaoAudiencia = true;
+  app.audienciaEmEdicao = { id: "001" };
+  app.audienciasCache = [{ id: "001", processo: "12345678901234567890" }];
+  app.entrevistadoresSelecionadosAudiencia = ["Ana"];
+  app.valoresIniciaisEdicao = app.valoresAtuaisEdicao();
+  app.atualizarEstadoBotao();
+  assert.equal(elements.btnSalvar.disabled, true);
+  assert.equal(elements.erroProcesso.classList.contains("hidden"), true);
+
+  elements.vitimaIdadesInput.value = "9";
+  app.atualizarEstadoBotao();
+  assert.equal(elements.btnSalvar.disabled, false);
+  elements.vitimaIdadesInput.value = "8";
+  elements.statusSelect.value = "CANCELADO";
+  app.atualizarEstadoBotao();
+  assert.equal(elements.btnSalvar.disabled, true);
+  elements.statusMotivoInput.value = "Motivo";
+  app.atualizarEstadoBotao();
+  assert.equal(elements.btnSalvar.disabled, false);
+  elements.statusSelect.value = "CONFIRMADO";
+  app.atualizarEstadoBotao();
+  assert.equal(elements.btnSalvar.disabled, true);
+
+  app.audienciasCache.push({ id: "002", processo: "1234567-89.0123.4.56.7890" });
+  app.atualizarEstadoBotao();
+  assert.match(elements.erroProcesso.textContent, /pode continuar/);
+  elements.vitimaIdadesInput.value = "9";
+  app.atualizarEstadoBotao();
+  assert.equal(elements.btnSalvar.disabled, false);
+  elements.processoInput.value = "123";
+  app.atualizarEstadoBotao();
+  assert.equal(elements.erroProcesso.classList.contains("hidden"), true);
+  assert.equal(elements.btnSalvar.disabled, true);
+});
+
 test("log consolida comentários pendentes mantendo origem e destino", async () => {
   const app = carregarScript();
   const comentarios = [];

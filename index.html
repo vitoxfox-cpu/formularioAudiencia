@@ -145,9 +145,9 @@
 
         <div class="field-group hidden" id="processoFieldGroup">
           <label for="processoInput">Número do Processo:</label>
-          <input type="text" id="processoInput" maxlength="25" placeholder="Digite apenas os 20 dígitos" />
+          <input type="text" id="processoInput" maxlength="25" placeholder="Digite apenas os 20 dígitos" autocomplete="off" />
           <small class="hint">Digite apenas os números. A formatação é automática.</small>
-          <div id="erroProcesso" class="aviso-nova-vara hidden"></div>
+          <div id="erroProcesso" class="aviso-nova-vara hidden" aria-live="polite"></div>
         </div>
 
         <div class="field-group hidden" id="vitimaFieldGroup">

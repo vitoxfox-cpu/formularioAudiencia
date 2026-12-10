@@ -35,6 +35,7 @@ var nomeSugestoesTimeout = null;
 var modoEdicaoAudiencia = false;
 var modoEdicaoEntrevistador = false;
 var audienciaEmEdicao = null;
+var valoresIniciaisEdicao = null;
 var entrevistadorEmEdicao = null;
 
 var polosSelecionados = [];
@@ -1006,8 +1007,52 @@ function atualizarEstadoBotao() {
     temVitima &&
     temAdaptacao &&
     temEntrevistador &&
-    temStatus
+    temStatus &&
+    (!modoEdicaoAudiencia || (valoresIniciaisEdicao !== null &&
+      valoresAtuaisEdicao() !== valoresIniciaisEdicao))
   );
+  atualizarAvisoProcesso();
+}
+
+function valoresAtuaisEdicao() {
+  var novaVara = document.getElementById("novaVaraCheck").checked;
+  var novaCompetencia = document.getElementById("novaCompetenciaCheck").checked;
+  var vitimas = coletarVitimas();
+  var adaptacao = coletarAdaptacao();
+  return JSON.stringify({
+    data: document.getElementById("dataInput").value,
+    hora: calcularIntervalo(document.getElementById("timeInput").value),
+    polo: document.getElementById("poloSelect").value,
+    vara: novaVara ? document.getElementById("varaNomeInput").value.trim() : document.getElementById("varaSelect").value,
+    contatoVara: novaVara ? document.getElementById("varaContatoInput").value.trim() : document.getElementById("varaContatoDisplay").value.trim(),
+    competencia: novaCompetencia ? document.getElementById("competenciaNomeInput").value.trim() : document.getElementById("competenciaSelect").value,
+    processo: extrairDigitosProcesso(document.getElementById("processoInput").value),
+    vitimas: vitimas ? vitimas.nomes.join("/") : "",
+    idades: vitimas ? vitimas.idades.join("/") : "",
+    adaptacao: adaptacao ? formatarAdaptacaoFinal(adaptacao) : "",
+    entrevistadores: entrevistadoresSelecionadosAudiencia.slice().sort(),
+    status: formatarStatusFinal(coletarStatus())
+  });
+}
+
+function atualizarAvisoProcesso() {
+  var input = document.getElementById("processoInput");
+  var aviso = document.getElementById("erroProcesso");
+  if (!input || !aviso) return;
+  var digitos = extrairDigitosProcesso(input.value);
+  if (digitos.length === 20 && !dadosCalendarioCarregados) {
+    aviso.textContent = "Não foi possível verificar se este processo já existe. Reabra o formulário para atualizar os dados.";
+    aviso.classList.remove("hidden");
+    return;
+  }
+  var idEditado = modoEdicaoAudiencia && audienciaEmEdicao ? audienciaEmEdicao.id : null;
+  var existe = digitos.length === 20 && audienciasCache.some(function (audiencia) {
+    return audiencia.id !== idEditado && extrairDigitosProcesso(audiencia.processo) === digitos;
+  });
+  aviso.textContent = existe
+    ? "⚠️ Já existe uma audiência com este número de processo. Você pode continuar, mas verifique se não é duplicidade."
+    : "";
+  aviso.classList.toggle("hidden", !existe);
 }
 
 function definirProcessando(ativo) {
@@ -1424,6 +1469,7 @@ async function carregarTudoInicial() {
       dadosCalendarioCarregados = true;
       renderizarCalendario();
       renderizarAudienciasDoDia();
+      atualizarAvisoProcesso();
     });
   } catch (error) {
     console.error("[INIT] Falha no carregamento:", error);
@@ -1949,6 +1995,7 @@ function onAudienciaJaExisteChange() {
 
   modoEdicaoAudiencia = check.checked;
   audienciaEmEdicao = null;
+  valoresIniciaisEdicao = null;
 
   if (check.checked) {
     selector.classList.remove("hidden");
@@ -1973,6 +2020,7 @@ async function onAudienciaEditSelectChange() {
   if (!id) {
     formPanel.classList.add("hidden");
     audienciaEmEdicao = null;
+    valoresIniciaisEdicao = null;
     return;
   }
   var cache = audienciasCache.find(function (a) {
@@ -1980,7 +2028,9 @@ async function onAudienciaEditSelectChange() {
   });
   if (!cache) return;
   audienciaEmEdicao = cache;
+  valoresIniciaisEdicao = null;
   preencherFormularioAudiencia(cache, cache.idades);
+  valoresIniciaisEdicao = valoresAtuaisEdicao();
   formPanel.classList.remove("hidden");
   atualizarPreview();
   atualizarEstadoBotao();
@@ -2714,22 +2764,6 @@ async function encontrarFimTabela(context, sheet) {
   return -1;
 }
 
-async function processoJaExiste(context, sheet, digitos, ignorarId) {
-  var rj = sheet.getRange("J2:J1000");
-  var ra = sheet.getRange("A2:A1000");
-  rj.load("text");
-  ra.load("text");
-  await context.sync();
-  for (var i = 0; i < rj.text.length; i++) {
-    var valor = String(rj.text[i][0]).trim();
-    if (valor === "") continue;
-    var id = String(ra.text[i][0]).trim();
-    if (ignorarId && id === ignorarId) continue;
-    if (extrairDigitosProcesso(valor) === digitos) return true;
-  }
-  return false;
-}
-
 async function aplicarZebrado(context, sheet, linhaInicial, linhaFinal, colunaFinal) {
   var rd = sheet.getRange("B" + linhaInicial + ":L" + linhaFinal);
   rd.load("text");
@@ -3129,17 +3163,6 @@ async function salvarData() {
           timeInput.value
         ))
       ) {
-        return;
-      }
-
-      if (await processoJaExiste(context, sheet, digitos, null)) {
-        exibirMensagem("Este processo já está cadastrado.", "erro");
-        if (erroProcessoDiv) {
-          erroProcessoDiv.textContent = "⚠️ Este processo já existe.";
-          erroProcessoDiv.classList.remove("hidden");
-        }
-        definirProcessando(false);
-        atualizarEstadoBotao();
         return;
       }
 
@@ -3617,13 +3640,6 @@ async function salvarAudienciaEdicao() {
         return;
       }
 
-      if (await processoJaExiste(context, sheet, digitos, idEditado)) {
-        exibirMensagem("Processo já está em outra audiência.", "erro");
-        definirProcessando(false);
-        atualizarEstadoBotao();
-        return;
-      }
-
       sheet.load("protection/protected");
       await context.sync();
       var estava = sheet.protection.protected;
@@ -3920,7 +3936,12 @@ async function salvarAudienciaEdicao() {
 
     if (!salvou) return;
 
+    valoresIniciaisEdicao = valoresAtuaisEdicao();
     await carregarTudoInicial();
+    if (dadosCalendarioCarregados) {
+      audienciaEmEdicao = audienciasCache.find(function (a) { return a.id === idEditado; }) || audienciaEmEdicao;
+      document.getElementById("audienciaEditSelect").value = idEditado;
+    }
 
     exibirResumoAcao(
       "Audiência " + idEditado + " atualizada",
