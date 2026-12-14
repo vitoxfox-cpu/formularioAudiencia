@@ -481,6 +481,10 @@ test("log consolida comentários pendentes mantendo origem e destino", async () 
   assert.equal(resultado.emailDe, "a@example.test");
   assert.deepEqual(resultado.camposAlterados, ["hora", "entrevistador", "emailEntrevistador"]);
   assert.equal(resultado.origemDesconhecida, false);
+  assert.equal(resultado.notificacoes.filter((m) => m.canal === "TEAMS").length, 1);
+  assert.equal(resultado.notificacoes.find((m) => m.canal === "TEAMS").para, "c@example.test");
+  assert.equal(resultado.notificacoes.find((m) => m.para === "a@example.test").assunto.includes("SAIU DE PAUTA"), true);
+  assert.equal(resultado.notificacoes.some((m) => m.para === "b@example.test"), false);
 
   const criacao = adicionar({ id: "003", evento: "CRIAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: null, depois: anterior }, 5);
   const editarCriacao = { id: "003", evento: "EDITAR_AUDIENCIA", versao: 2, registradoEm: Date.now(), antes: anterior, depois: final };
@@ -502,4 +506,68 @@ test("log consolida comentários pendentes mantendo origem e destino", async () 
   }), true);
   assert.equal(legadoSemHora.removido, false);
   assert.equal(JSON.parse(comentarios.at(-1).content).antes.entrevistador, "Bruno");
+
+  const dadosIncompletos = { ...anterior, entrevistador: "Ana/Bruno", emailEntrevistador: "a@example.test" };
+  assert.equal(await app.registrarLog(context, "CRIAR", "Audiência", "006", "Autor", "", {
+    id: "006", evento: "CRIAR_AUDIENCIA", versao: 2, antes: null, depois: dadosIncompletos,
+    camposAlterados: app.camposAlteradosEvento(null, dadosIncompletos),
+  }), false);
+  const erro = JSON.parse(comentarios.at(-1).content);
+  assert.match(erro.erroNotificacoes, /não correspondem/);
+  assert.equal(erro.notificacoes.length, 0);
+});
+
+test("notificações distinguem pendência, confirmação, cancelamento e realização", () => {
+  const app = carregarScript();
+  const atual = {
+    data: "29/01/2099", hora: "13:00/14:00", polo: "Polo", vara: "Vara",
+    contatoVara: "vara@example.test", competencia: "Criminal", processo: "123",
+    vitimas: "Pessoa A/Pessoa B", idades: "8/9", adaptacao: "NÃO",
+    entrevistador: "Ana/Bruno", emailEntrevistador: "ana@example.test/bruno@example.test", status: "PENDENTE"
+  };
+  const evento = { evento: "CRIAR_AUDIENCIA", antes: null, depois: atual, camposAlterados: [] };
+  const pendentes = app.prepararNotificacoesAudiencia(evento);
+  assert.equal(pendentes.length, 3);
+  assert.equal(pendentes[0].para, "vara@example.test");
+  assert.equal(pendentes[0].cc.length, 0);
+  assert.equal(pendentes.filter((m) => m.canal === "TEAMS").length, 2);
+  assert.equal(pendentes.every((m) => m.anexos.length === 0), true);
+
+  const confirmado = { ...atual, status: "CONFIRMADO" };
+  const mensagens = app.prepararNotificacoesAudiencia({ ...evento, depois: confirmado });
+  assert.equal(mensagens[0].cc.length, 2);
+  assert.equal(mensagens[0].anexos.length, 0);
+  assert.equal(mensagens[1].anexos.length, 2);
+  assert.match(mensagens[1].corpoHtml, /Bruno/);
+  assert.match(mensagens[1].anexos[0].conteudoHtml, /Pessoa A/);
+  assert.doesNotMatch(mensagens[1].anexos[0].conteudoHtml, /Pessoa B/);
+
+  const mudou = { ...confirmado, vitimas: "Pessoa & <A>/Pessoa B" };
+  const atualizacoes = app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: confirmado, depois: mudou, camposAlterados: ["vitimas"]
+  });
+  assert.match(atualizacoes[1].anexos[0].conteudoHtml, /Pessoa &amp; &lt;A&gt;/);
+  assert.equal(atualizacoes[1].anexos.length, 2);
+
+  const cancelado = { ...confirmado, status: "CANCELADO, motivo informado" };
+  const cancelamentos = app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: confirmado, depois: cancelado, camposAlterados: ["status"]
+  });
+  assert.equal(cancelamentos.length, 3);
+  assert.equal(cancelamentos.every((m) => m.canal === "EMAIL" && m.anexos.length === 0), true);
+  assert.match(cancelamentos[0].corpoHtml, /motivo informado/);
+  assert.equal(app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: confirmado, depois: { ...confirmado, status: "REALIZADO" }, camposAlterados: ["status"]
+  }).length, 0);
+});
+
+test("notificações não associam emails a nomes quando os dados estão incompletos", () => {
+  const app = carregarScript();
+  const estado = {
+    contatoVara: "vara@example.test", status: "CONFIRMADO", entrevistador: "Ana/Bruno",
+    emailEntrevistador: "bruno@example.test", vitimas: "Pessoa", idades: "8"
+  };
+  assert.throws(() => app.prepararNotificacoesAudiencia({
+    evento: "CRIAR_AUDIENCIA", antes: null, depois: estado, camposAlterados: []
+  }), /não correspondem/);
 });

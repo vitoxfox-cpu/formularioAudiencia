@@ -2628,6 +2628,7 @@ var JANELA_CONSOLIDACAO_MS = 5 * 60 * 1000;
 
 async function registrarLog(context, acao, entidade, referencia, autor, detalhes, payloadComentario) {
   if (payloadComentario === undefined) payloadComentario = null;
+  var erroNotificacoes = "";
   try {
     var s = context.workbook.worksheets.getItemOrNullObject("Logs");
     await context.sync();
@@ -2712,6 +2713,14 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
         }
       }
       payloadComentario.registradoEm = Date.now();
+      try {
+        payloadComentario.notificacoes = prepararNotificacoesAudiencia(payloadComentario);
+      } catch (error) {
+        erroNotificacoes = String(error.message || error);
+        console.error("Erro ao preparar notificações:", erroNotificacoes);
+        payloadComentario.erroNotificacoes = erroNotificacoes;
+        payloadComentario.notificacoes = [];
+      }
       s.comments.add("A2", JSON.stringify(payloadComentario));
       await context.sync();
       pendentes.forEach(function (item) { item.comentario.delete(); });
@@ -2722,7 +2731,7 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
       s.protection.protect({}, SENHA_ABA);
       await context.sync();
     }
-    return true;
+    return !erroNotificacoes;
   } catch (error) {
     console.error("Erro ao registrar log:", error);
     return false;
@@ -2731,7 +2740,7 @@ async function registrarLog(context, acao, entidade, referencia, autor, detalhes
 
 function avisoAuditoria(autor, logRegistrado) {
   var avisos = [];
-  if (!logRegistrado) avisos.push("Não foi possível registrar o log completo. Não cadastre novamente; confira a planilha.");
+  if (!logRegistrado) avisos.push("Não foi possível registrar o log completo ou preparar as notificações. Não cadastre novamente; confira a planilha.");
   if (!autor || autor.indexOf("Desconhecido") === 0) avisos.push("Não foi possível identificar o autor.");
   return avisos.join(" ");
 }
@@ -2752,6 +2761,179 @@ function camposAlteradosEvento(antes, depois) {
   return Object.keys(depois).filter(function (campo) {
     return !antes || antes[campo] !== depois[campo];
   });
+}
+
+function escaparHtml(valor) {
+  return String(valor == null ? "" : valor).replace(/[&<>"']/g, function (caractere) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[caractere];
+  });
+}
+
+function itensSeparadosPorBarra(valor) {
+  return String(valor || "").split("/").map(function (item) { return item.trim(); })
+    .filter(function (item) { return item !== ""; });
+}
+
+function participantesEvento(estado) {
+  if (!estado) return [];
+  var nomes = itensSeparadosPorBarra(estado.entrevistador);
+  var emails = itensSeparadosPorBarra(estado.emailEntrevistador);
+  if (nomes.length === 0 || nomes.length !== emails.length) {
+    throw new Error("Nomes e emails dos entrevistadores não correspondem.");
+  }
+  return nomes.map(function (nome, indice) {
+    var email = emails[indice];
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Email inválido para o entrevistador " + nome + ".");
+    return { nome: nome, email: String(email).trim() };
+  });
+}
+
+function tipoStatusEvento(status) {
+  var texto = String(status || "").trim().toUpperCase();
+  if (texto.indexOf("NÃO REALIZADO") === 0 || texto.indexOf("NAO REALIZADO") === 0) return "NÃO REALIZADO";
+  if (texto.indexOf("CANCELADO") === 0) return "CANCELADO";
+  return texto;
+}
+
+function tabelaDadosAudiencia(estado) {
+  var nomes = itensSeparadosPorBarra(estado.vitimas);
+  var idades = itensSeparadosPorBarra(estado.idades);
+  if (nomes.length !== idades.length || nomes.length === 0) throw new Error("Vítimas e idades não correspondem.");
+  var vitimas = nomes.map(function (nome, i) { return nome + " (" + idades[i] + " anos)"; }).join("; ");
+  var partesData = String(estado.data || "").split("/");
+  var diaSemana = "";
+  if (partesData.length === 3) {
+    var data = new Date(Number(partesData[2]), Number(partesData[1]) - 1, Number(partesData[0]));
+    diaSemana = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"][data.getDay()];
+  }
+  var campos = [
+    ["Data", estado.data], ["Dia da semana", diaSemana], ["Horário", estado.hora],
+    ["Polo", estado.polo], ["Vara", estado.vara], ["Competência", estado.competencia],
+    ["Processo", estado.processo], ["Vítima(s)", vitimas], ["Quantidade de vítimas", nomes.length],
+    ["Entrevistador(es)", estado.entrevistador]
+  ];
+  return "<table>" + campos.map(function (campo) {
+    return "<tr><th align=\"left\">" + escaparHtml(campo[0]) + "</th><td>" + escaparHtml(campo[1]) + "</td></tr>";
+  }).join("") + "</table>";
+}
+
+function fichaConsentimentoHtml(estado, vitima) {
+  var campos = [
+    ["PROCESSO", estado.processo], ["DATA", estado.data], ["HORÁRIO", estado.hora],
+    ["ENTREVISTADOR(A)", estado.entrevistador], ["JUIZ", ""], ["VARA", estado.vara],
+    ["CRIANÇA OU ADOLESCENTE", vitima], ["AUDIÊNCIA REALIZADA", "(  ) Sim   (  ) Não"],
+    ["HORÁRIO DO INÍCIO", "______________   HORÁRIO DO TÉRMINO: ______________"],
+    ["Se não foi realizada, o motivo", "_____________________________________"]
+  ];
+  var linhas = campos.map(function (campo) {
+    return "<tr><td>" + escaparHtml(campo[0]) + ": " + escaparHtml(campo[1]) + "</td></tr>";
+  }).join("");
+  return "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Termo de consentimento</title>" +
+    "<style>body{font:12pt Calibri,Arial,sans-serif;margin:1.5cm}table{border-collapse:collapse;width:100%}" +
+    "td{border:1px solid #000;padding:5px}p{text-align:justify}.centro{text-align:center}.assinatura{margin-top:2em}</style>" +
+    "</head><body><strong>PODER JUDICIÁRIO DO ESTADO DO RIO DE JANEIRO<br>Corregedoria-Geral da Justiça<br>" +
+    "Diretoria Geral de Apoio à CGJ – DGAPO<br>Divisão de Apoio Técnico Interdisciplinar – DIATI<br>" +
+    "Serviço de Apoio ao Núcleo de Depoimento Especial de Crianças e Adolescentes Vítimas ou Testemunhas de Violência – SEADE</strong>" +
+    "<br><br><table>" + linhas + "</table><h3 class=\"centro\">TERMO DE CONSENTIMENTO</h3>" +
+    "<p>Tendo em vista que o Art. 16 da Resolução 299/2019 do Conselho Nacional de Justiça (CNJ) dispõe que " +
+    "“<u>a utilização de imagens de depoimentos para efeito de capacitação é condicionada à autorização pela criança e/ou adolescente e seu responsável e pela autoridade judicial competente</u>”, " +
+    "autorizamos que a entrevista realizada em audiência de Depoimento Especial com a criança/adolescente <strong>" +
+    escaparHtml(vitima) + "</strong>, seja assistida em atividades de supervisão e capacitação dos servidores que atuam como " +
+    "Entrevistadores no Depoimento Especial de Crianças e Adolescentes, mediante o devido sigilo.</p>" +
+    "<p class=\"centro\">______________________________, ______ de __________________ de __________.</p>" +
+    "<p class=\"centro assinatura\">________________________________________<br>Assinatura da Criança/Adolescente</p>" +
+    "<p class=\"centro assinatura\">________________________________________<br>Assinatura do Responsável</p>" +
+    "<p class=\"centro assinatura\">________________________________________<br>Assinatura do Magistrado</p>" +
+    "<p class=\"centro\">Telefone: (21) 3133-3192 e (21) 3133-4416<br>E-mail: nudeca@tjrj.jus.br</p></body></html>";
+}
+
+function prepararNotificacoesAudiencia(evento) {
+  if (evento.origemDesconhecida) throw new Error("Origem da alteração desconhecida; confira o log antes de notificar.");
+  var atual = evento.depois;
+  var anterior = evento.antes;
+  if (!atual) throw new Error("Estado atual da audiência não encontrado.");
+  var status = tipoStatusEvento(atual.status);
+  if (status === "REALIZADO") return [];
+  if (["PENDENTE", "CONFIRMADO", "CANCELADO", "NÃO REALIZADO"].indexOf(status) === -1) {
+    throw new Error("Status de audiência desconhecido: " + atual.status);
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(atual.contatoVara || "").trim())) {
+    throw new Error("Email da Vara inválido ou não informado.");
+  }
+  var atuais = participantesEvento(atual);
+  var antigos = participantesEvento(anterior);
+  var removidos = antigos.filter(function (pessoa) {
+    return !atuais.some(function (item) { return item.nome === pessoa.nome; });
+  });
+  var alterados = evento.camposAlterados || [];
+  var criacao = evento.evento === "CRIAR_AUDIENCIA";
+  var saida = status === "CANCELADO" || status === "NÃO REALIZADO";
+  var tabela = tabelaDadosAudiencia(atual);
+  var mensagens = [];
+  var assunto = (saida ? "DEPOIMENTO ESPECIAL SAIU DE PAUTA" :
+    (criacao ? "AGENDAMENTO DEPOIMENTO ESPECIAL" : "ATUALIZAÇÃO DE DEPOIMENTO ESPECIAL")) + " - SALA " + atual.polo;
+  var resumo = "";
+  if (!criacao && anterior) {
+    var rotulos = { data: "Data", hora: "Horário", polo: "Polo", vara: "Vara", contatoVara: "Contato da Vara",
+      competencia: "Competência", processo: "Processo", vitimas: "Vítima(s)", idades: "Idade(s)",
+      adaptacao: "Adaptação", entrevistador: "Entrevistador(es)", status: "Status" };
+    resumo = alterados.filter(function (campo) { return rotulos[campo]; }).map(function (campo) {
+      return "<li>" + escaparHtml(rotulos[campo]) + ": " + escaparHtml(anterior[campo]) +
+        " → " + escaparHtml(atual[campo]) + "</li>";
+    }).join("");
+    if (resumo) resumo = "<p>Informações atualizadas:</p><ul>" + resumo + "</ul>";
+  }
+  function adicionar(canal, para, cc, titulo, corpo, anexos) {
+    mensagens.push({ id: String(mensagens.length + 1), canal: canal, para: para, cc: cc,
+      assunto: titulo, corpoHtml: corpo, anexos: anexos || [], enviada: false });
+  }
+  var introducao = saida ? "<p>Informamos que o depoimento especial saiu de pauta. Status e motivo: " +
+    escaparHtml(atual.status) + ".</p>" : (criacao ? "<p>Informamos o agendamento do depoimento especial.</p>" :
+    "<p>Informamos a atualização dos dados do depoimento especial.</p>");
+  if (status === "PENDENTE") introducao += "<p>A definição do entrevistador está pendente.</p>";
+  var orientacoesVara = "";
+  if (criacao) {
+    var horarios = String(atual.hora || "").split("/");
+    if (horarios.length !== 2) throw new Error("Horário da audiência inválido.");
+    orientacoesVara = "<p>A audiência está marcada para as " + escaparHtml(horarios[1]) +
+      "; solicitamos o comparecimento para recepção às " + escaparHtml(horarios[0]) + ".</p>" +
+      "<p>Nossa equipe realizará a leitura dos autos para verificar a viabilidade técnica do depoimento especial. " +
+      "Posteriormente, informaremos sua confirmação ou contraindicação.</p>" +
+      "<p>Solicitamos também o agendamento no DCP, quando aplicável. Se o processo for PJe, desconsidere esta informação.</p>";
+  }
+  adicionar("EMAIL", atual.contatoVara, criacao && status === "CONFIRMADO" ? atuais.map(function (p) { return p.email; }) : [],
+    assunto, "<p>Prezados(as),</p>" + introducao + resumo + tabela + orientacoesVara, []);
+
+  removidos.forEach(function (pessoa) {
+    adicionar("EMAIL", pessoa.email, [], "DEPOIMENTO ESPECIAL SAIU DE PAUTA - SALA " + atual.polo,
+      "<p>Prezado(a) " + escaparHtml(pessoa.nome) + ",</p><p>O depoimento especial saiu de sua pauta.</p>" +
+        (saida ? "<p>Status e motivo: " + escaparHtml(atual.status) + ".</p>" : "") +
+        tabelaDadosAudiencia(anterior), []);
+  });
+  var camposFicha = ["data", "hora", "polo", "vara", "processo", "vitimas", "entrevistador"];
+  var reenviarFicha = criacao || (anterior && tipoStatusEvento(anterior.status) !== "CONFIRMADO") ||
+    camposFicha.some(function (campo) { return alterados.indexOf(campo) !== -1; });
+  atuais.forEach(function (pessoa) {
+    var outros = atuais.filter(function (item) { return item.nome !== pessoa.nome; }).map(function (item) { return item.nome; });
+    var companhia = outros.length ? "<p>Também participará(ão) da audiência: " + escaparHtml(outros.join(", ")) + ".</p>" : "";
+    var saudacao = "<p>Prezado(a) " + escaparHtml(pessoa.nome) + ",</p>";
+    if (status === "PENDENTE") {
+      adicionar("TEAMS", pessoa.email, [], assunto, saudacao +
+        "<p>Você concorda em realizar este depoimento especial? Por favor, informe ao Suporte.</p>" + companhia + resumo + tabela, []);
+    } else {
+      var anexos = [];
+      var foiAdicionado = !criacao && !antigos.some(function (item) { return item.nome === pessoa.nome; });
+      var introducaoIndividual = foiAdicionado && status === "CONFIRMADO"
+        ? "<p>Você foi alocado(a) para este depoimento especial.</p>" : introducao;
+      if (status === "CONFIRMADO" && reenviarFicha) {
+        anexos = itensSeparadosPorBarra(atual.vitimas).map(function (vitima, indice) {
+          return { nome: "ficha-consentimento-" + (indice + 1) + ".html", conteudoHtml: fichaConsentimentoHtml(atual, vitima) };
+        });
+      }
+      adicionar("EMAIL", pessoa.email, [], assunto, saudacao + introducaoIndividual + companhia + resumo + tabela, anexos);
+    }
+  });
+  return mensagens;
 }
 
 async function encontrarFimTabela(context, sheet) {
