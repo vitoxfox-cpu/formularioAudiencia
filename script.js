@@ -2480,7 +2480,7 @@ function calcularStatusInicial(nomesEntrevistadores, diffDias) {
     });
     var tipoNorm = e ? e.tipo.toUpperCase().trim() : "";
     var isInterno = tipoNorm === "INTERNO" || tipoNorm === "RESIDENTE";
-    var precisaConfirmarEste = !isInterno || diffDias <= 9;
+    var precisaConfirmarEste = !isInterno || diffDias <= 10;
     if (precisaConfirmarEste) return "PENDENTE";
   }
   return "CONFIRMADO";

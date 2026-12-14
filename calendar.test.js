@@ -15,6 +15,22 @@ function carregarScript(documentMock) {
   return contexto;
 }
 
+test("status inicial considera dez dias corridos e o tipo de entrevistador", () => {
+  const app = carregarScript();
+  app.entrevistadoresData = [
+    { nome: "Ana", tipo: "INTERNO" },
+    { nome: "Bruno", tipo: "RESIDENTE" },
+    { nome: "Carla", tipo: "CAD-EXTERNO" },
+  ];
+
+  assert.equal(app.calcularStatusInicial(["Ana"], 9), "PENDENTE");
+  assert.equal(app.calcularStatusInicial(["Ana"], 10), "PENDENTE");
+  assert.equal(app.calcularStatusInicial(["Ana"], 11), "CONFIRMADO");
+  assert.equal(app.calcularStatusInicial(["Bruno"], 11), "CONFIRMADO");
+  assert.equal(app.calcularStatusInicial(["Carla"], 11), "PENDENTE");
+  assert.equal(app.calcularStatusInicial(["Ana", "Carla"], 11), "PENDENTE");
+});
+
 test("calendário distingue internos disponíveis de dias negociáveis", () => {
   const app = carregarScript();
   app.dadosCalendarioCarregados = true;
