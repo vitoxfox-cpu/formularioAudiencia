@@ -2817,10 +2817,10 @@ function tabelaDadosAudiencia(estado) {
   }).join("") + "</table>";
 }
 
-function fichaConsentimentoHtml(estado, vitima) {
+function fichaConsentimentoHtml(estado, vitima, entrevistadorFicha) {
   var campos = [
     ["PROCESSO", estado.processo], ["DATA", estado.data], ["HORÁRIO", estado.hora],
-    ["ENTREVISTADOR(A)", estado.entrevistador], ["JUIZ", ""], ["VARA", estado.vara],
+    ["ENTREVISTADOR(A)", entrevistadorFicha], ["JUIZ", ""], ["VARA", estado.vara],
     ["CRIANÇA OU ADOLESCENTE", vitima], ["AUDIÊNCIA REALIZADA", "(  ) Sim   (  ) Não"],
     ["HORÁRIO DO INÍCIO", "______________   HORÁRIO DO TÉRMINO: ______________"],
     ["Se não foi realizada, o motivo", "_____________________________________"]
@@ -2831,7 +2831,7 @@ function fichaConsentimentoHtml(estado, vitima) {
   return "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Termo de consentimento</title>" +
     "<style>body{font:12pt Calibri,Arial,sans-serif;margin:1.5cm}table{border-collapse:collapse;width:100%}" +
     "td{border:1px solid #000;padding:5px}p{text-align:justify}.centro{text-align:center}.assinatura{margin-top:2em}</style>" +
-    "</head><body><strong>PODER JUDICIÁRIO DO ESTADO DO RIO DE JANEIRO<br>Corregedoria-Geral da Justiça<br>" +
+    "</head><body onload=\"window.print()\"><strong>PODER JUDICIÁRIO DO ESTADO DO RIO DE JANEIRO<br>Corregedoria-Geral da Justiça<br>" +
     "Diretoria Geral de Apoio à CGJ – DGAPO<br>Divisão de Apoio Técnico Interdisciplinar – DIATI<br>" +
     "Serviço de Apoio ao Núcleo de Depoimento Especial de Crianças e Adolescentes Vítimas ou Testemunhas de Violência – SEADE</strong>" +
     "<br><br><table>" + linhas + "</table><h3 class=\"centro\">TERMO DE CONSENTIMENTO</h3>" +
@@ -2902,36 +2902,36 @@ function prepararNotificacoesAudiencia(evento) {
       "<p>Solicitamos também o agendamento no DCP, quando aplicável. Se o processo for PJe, desconsidere esta informação.</p>";
   }
   adicionar("EMAIL", atual.contatoVara, criacao && status === "CONFIRMADO" ? atuais.map(function (p) { return p.email; }) : [],
-    assunto, "<p>Prezados(as),</p>" + introducao + resumo + tabela + orientacoesVara, []);
+    assunto, "<p>Prezados(as),</p>" + introducao + resumo + (criacao || saida ? tabela : "") + orientacoesVara, []);
 
   removidos.forEach(function (pessoa) {
-    adicionar("EMAIL", pessoa.email, [], "DEPOIMENTO ESPECIAL SAIU DE PAUTA - SALA " + atual.polo,
+    adicionar("EMAIL", pessoa.email, [], "DEPOIMENTO ESPECIAL SAIU DE PAUTA - SALA " + anterior.polo,
       "<p>Prezado(a) " + escaparHtml(pessoa.nome) + ",</p><p>O depoimento especial saiu de sua pauta.</p>" +
         (saida ? "<p>Status e motivo: " + escaparHtml(atual.status) + ".</p>" : "") +
         tabelaDadosAudiencia(anterior), []);
   });
-  var camposFicha = ["data", "hora", "polo", "vara", "processo", "vitimas", "entrevistador"];
-  var reenviarFicha = criacao || (anterior && tipoStatusEvento(anterior.status) !== "CONFIRMADO") ||
-    camposFicha.some(function (campo) { return alterados.indexOf(campo) !== -1; });
   atuais.forEach(function (pessoa) {
     var outros = atuais.filter(function (item) { return item.nome !== pessoa.nome; }).map(function (item) { return item.nome; });
     var companhia = outros.length ? "<p>Também participará(ão) da audiência: " + escaparHtml(outros.join(", ")) + ".</p>" : "";
     var saudacao = "<p>Prezado(a) " + escaparHtml(pessoa.nome) + ",</p>";
-    if (status === "PENDENTE") {
+    var foiAdicionado = !criacao && !antigos.some(function (item) { return item.nome === pessoa.nome; });
+    if (status === "PENDENTE" && (criacao || foiAdicionado)) {
       adicionar("TEAMS", pessoa.email, [], assunto, saudacao +
         "<p>Você concorda em realizar este depoimento especial? Por favor, informe ao Suporte.</p>" + companhia + resumo + tabela, []);
-    } else {
-      var anexos = [];
-      var foiAdicionado = !criacao && !antigos.some(function (item) { return item.nome === pessoa.nome; });
-      var introducaoIndividual = foiAdicionado && status === "CONFIRMADO"
-        ? "<p>Você foi alocado(a) para este depoimento especial.</p>" : introducao;
-      if (status === "CONFIRMADO" && reenviarFicha) {
-        anexos = itensSeparadosPorBarra(atual.vitimas).map(function (vitima, indice) {
-          return { nome: "ficha-consentimento-" + (indice + 1) + ".html", conteudoHtml: fichaConsentimentoHtml(atual, vitima) };
-        });
-      }
-      adicionar("EMAIL", pessoa.email, [], assunto, saudacao + introducaoIndividual + companhia + resumo + tabela, anexos);
     }
+    if (status === "PENDENTE" && criacao) return;
+
+    var anexos = [];
+    if (status === "CONFIRMADO") {
+      anexos = itensSeparadosPorBarra(atual.vitimas).map(function (vitima, indice) {
+        return { nome: "ficha-consentimento-" + (indice + 1) + ".html", conteudoHtml: fichaConsentimentoHtml(atual, vitima, pessoa.nome) };
+      });
+    }
+    var introducaoIndividual = foiAdicionado && !saida
+      ? "<p>Você foi " + (status === "CONFIRMADO" ? "alocado(a)" : "indicado(a)") + " para este depoimento especial.</p>"
+      : introducao;
+    if (foiAdicionado && status === "PENDENTE") introducaoIndividual += "<p>Sua participação depende de confirmação.</p>";
+    adicionar("EMAIL", pessoa.email, [], assunto, saudacao + introducaoIndividual + companhia + resumo + tabela, anexos);
   });
   return mensagens;
 }

@@ -541,6 +541,39 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   assert.match(mensagens[1].corpoHtml, /Bruno/);
   assert.match(mensagens[1].anexos[0].conteudoHtml, /Pessoa A/);
   assert.doesNotMatch(mensagens[1].anexos[0].conteudoHtml, /Pessoa B/);
+  assert.match(mensagens[1].anexos[0].conteudoHtml, /ENTREVISTADOR\(A\): Ana/);
+  assert.match(mensagens[2].anexos[0].conteudoHtml, /ENTREVISTADOR\(A\): Bruno/);
+  assert.match(mensagens[1].anexos[0].conteudoHtml, /onload="window\.print\(\)"/);
+
+  const idadeAlterada = { ...atual, idades: "8/10" };
+  const atualizacaoPendente = app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: atual, depois: idadeAlterada, camposAlterados: ["idades"]
+  });
+  assert.equal(atualizacaoPendente.length, 3);
+  assert.equal(atualizacaoPendente.every((m) => m.canal === "EMAIL" && m.anexos.length === 0), true);
+  assert.match(atualizacaoPendente[0].corpoHtml, /8\/9 → 8\/10/);
+  assert.doesNotMatch(atualizacaoPendente[0].corpoHtml, /<table>/);
+
+  const troca = { ...atual, entrevistador: "Ana/Carla", emailEntrevistador: "ana@example.test/carla@example.test" };
+  const mensagensTroca = app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: atual, depois: troca,
+    camposAlterados: ["entrevistador", "emailEntrevistador"]
+  });
+  assert.equal(mensagensTroca.filter((m) => m.canal === "TEAMS").length, 1);
+  assert.equal(mensagensTroca.find((m) => m.canal === "TEAMS").para, "carla@example.test");
+  assert.equal(mensagensTroca.filter((m) => m.para === "carla@example.test").length, 2);
+  assert.equal(mensagensTroca.filter((m) => m.para === "ana@example.test").length, 1);
+  assert.match(mensagensTroca.find((m) => m.para === "bruno@example.test").corpoHtml, /saiu de sua pauta/);
+  assert.equal(mensagensTroca.every((m) => m.anexos.length === 0), true);
+
+  const atualizacaoConfirmada = app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: confirmado,
+    depois: { ...confirmado, idades: "8/10" }, camposAlterados: ["idades"]
+  });
+  assert.equal(atualizacaoConfirmada.every((m) => m.canal === "EMAIL"), true);
+  assert.equal(atualizacaoConfirmada[0].anexos.length, 0);
+  assert.equal(atualizacaoConfirmada[1].anexos.length, 2);
+  assert.equal(atualizacaoConfirmada[2].anexos.length, 2);
 
   const mudou = { ...confirmado, vitimas: "Pessoa & <A>/Pessoa B" };
   const atualizacoes = app.prepararNotificacoesAudiencia({
