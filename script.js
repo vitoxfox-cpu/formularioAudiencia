@@ -482,6 +482,25 @@ function formatarStatusFinal(obj) {
   return obj.tipo;
 }
 
+function statusAposTrocaEntrevistador(statusAnterior, statusSelecionado, entrevistadorAnterior, entrevistadorAtual) {
+  var nomesAnteriores = itensSeparadosPorBarra(entrevistadorAnterior)
+    .map(function (nome) { return nome.toUpperCase(); })
+    .sort()
+    .join("/");
+  var nomesAtuais = itensSeparadosPorBarra(entrevistadorAtual)
+    .map(function (nome) { return nome.toUpperCase(); })
+    .sort()
+    .join("/");
+  if (
+    String(statusAnterior || "").trim().toUpperCase() === "PENDENTE" &&
+    String(statusSelecionado || "").trim().toUpperCase() === "PENDENTE" &&
+    nomesAnteriores !== nomesAtuais
+  ) {
+    return "CONFIRMADO";
+  }
+  return statusSelecionado;
+}
+
 function preencherStatusSelect(valor) {
   var sel = document.getElementById("statusSelect");
   var mot = document.getElementById("statusMotivoInput");
@@ -2944,15 +2963,30 @@ function prepararNotificacoesAudiencia(evento) {
       ? "AGENDAMENTO DEPOIMENTO ESPECIAL - " + sala
       : "ATUALIZAÇÃO DE DEPOIMENTO ESPECIAL - " + sala;
   var resumo = "";
+  var resumoSemEntrevistadorAnterior = "";
+  var rotulos = { data: "Data", hora: "Horário", polo: "Polo", vara: "Vara", contatoVara: "Contato da Vara",
+    competencia: "Competência", processo: "Processo", vitimas: "Vítima(s)", idades: "Idade(s)",
+    adaptacao: "Adaptação", entrevistador: "Entrevistador(es)", status: "Status" };
   if (!criacao && anterior) {
-    var rotulos = { data: "Data", hora: "Horário", polo: "Polo", vara: "Vara", contatoVara: "Contato da Vara",
-      competencia: "Competência", processo: "Processo", vitimas: "Vítima(s)", idades: "Idade(s)",
-      adaptacao: "Adaptação", entrevistador: "Entrevistador(es)", status: "Status" };
     resumo = alterados.filter(function (campo) { return rotulos[campo]; }).map(function (campo) {
       return "<li>" + escaparHtml(rotulos[campo]) + ": " + escaparHtml(anterior[campo]) +
         " → " + escaparHtml(atual[campo]) + "</li>";
     }).join("");
     if (resumo) resumo = "<p>Informações atualizadas:</p><ul>" + resumo + "</ul>";
+    if (alterados.indexOf("entrevistador") !== -1) {
+      resumoSemEntrevistadorAnterior = alterados.filter(function (campo) {
+        return campo !== "entrevistador" && campo !== "emailEntrevistador" && rotulos[campo];
+      }).map(function (campo) {
+        return "<li>" + escaparHtml(rotulos[campo]) + ": " + escaparHtml(anterior[campo]) +
+          " → " + escaparHtml(atual[campo]) + "</li>";
+      }).join("");
+      if (resumoSemEntrevistadorAnterior) {
+        resumoSemEntrevistadorAnterior =
+          "<p>Informações atualizadas:</p><ul>" +
+          resumoSemEntrevistadorAnterior +
+          "</ul>";
+      }
+    }
   }
   function adicionar(canal, para, cc, titulo, corpo, anexos) {
     mensagens.push({ id: String(mensagens.length + 1), canal: canal, para: para, cc: cc,
@@ -3008,9 +3042,10 @@ function prepararNotificacoesAudiencia(evento) {
     var companhia = outros.length ? "<p>Também participará(ão) da audiência: " + escaparHtml(outros.join(", ")) + ".</p>" : "";
     var saudacao = "<p>Prezado(a) " + escaparHtml(pessoa.nome) + ",</p>";
     var foiAdicionado = !criacao && !antigos.some(function (item) { return item.nome === pessoa.nome; });
+    var resumoPessoa = foiAdicionado ? resumoSemEntrevistadorAnterior : resumo;
     if (status === "PENDENTE" && (criacao || foiAdicionado)) {
       adicionar("TEAMS", pessoa.email, [], assunto, saudacao +
-        "<p>Você concorda em realizar este depoimento especial? Por favor, informe ao Suporte.</p>" + companhia + resumo + tabela, []);
+        "<p>Você concorda em realizar este depoimento especial? Por favor, informe ao Suporte.</p>" + companhia + resumoPessoa + tabela, []);
     }
     if (status === "PENDENTE" && criacao) return;
 
@@ -3038,7 +3073,7 @@ function prepararNotificacoesAudiencia(evento) {
       corpoEmailHtml(
         "Prezado(a) " + escaparHtml(pessoa.nome) + ",",
         introducaoIndividual,
-        resumo,
+        resumoPessoa,
         tabela,
         (companhia || "") + (criacao && status === "CONFIRMADO" ? orientacoesVara : "")
       ),
@@ -3852,6 +3887,20 @@ async function salvarAudienciaEdicao() {
   var tiposSelecionados = tiposEntrevistadoresSelecionados();
   var algumExterno = algumEntrevistadorExterno();
   var tipoParaColunaPolo = algumExterno ? "CAD EXTERNO" : "INTERNO";
+  var statusAjustado = statusAposTrocaEntrevistador(
+    audienciaEmEdicao.status,
+    statusObj.tipo,
+    audienciaEmEdicao.entrevistador,
+    entrevistadorFinal
+  );
+  if (statusAjustado !== statusObj.tipo) {
+    statusObj.tipo = statusAjustado;
+    statusObj.motivo = "";
+    statusFinal = formatarStatusFinal(statusObj);
+    document.getElementById("statusSelect").value = statusAjustado;
+    document.getElementById("statusMotivoInput").value = "";
+    document.getElementById("statusMotivoInput").classList.add("hidden");
+  }
 
   var separados2 = separarEntrevistadoresPorTipo();
   var internosParaPolo2 = separados2.internos;

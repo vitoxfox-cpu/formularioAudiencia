@@ -564,6 +564,10 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   assert.match(atualizacaoPendente[1].corpoHtml, /Necessária adaptação/);
 
   const troca = { ...atual, entrevistador: "Ana/Carla", emailEntrevistador: "ana@example.test/carla@example.test" };
+  assert.equal(app.statusAposTrocaEntrevistador("PENDENTE", "PENDENTE", "Ana/Bruno", "Ana/Carla"), "CONFIRMADO");
+  assert.equal(app.statusAposTrocaEntrevistador("CONFIRMADO", "CONFIRMADO", "Ana/Bruno", "Ana/Carla"), "CONFIRMADO");
+  assert.equal(app.statusAposTrocaEntrevistador("PENDENTE", "CANCELADO", "Ana/Bruno", "Ana/Carla"), "CANCELADO");
+  assert.equal(app.statusAposTrocaEntrevistador("PENDENTE", "PENDENTE", "Ana/Bruno", "Ana/Bruno"), "PENDENTE");
   const mensagensTroca = app.prepararNotificacoesAudiencia({
     evento: "EDITAR_AUDIENCIA", antes: atual, depois: troca,
     camposAlterados: ["entrevistador", "emailEntrevistador"]
@@ -574,6 +578,19 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   assert.equal(mensagensTroca.filter((m) => m.para === "ana@example.test").length, 1);
   assert.match(mensagensTroca.find((m) => m.para === "bruno@example.test").corpoHtml, /saiu de sua pauta/);
   assert.equal(mensagensTroca.every((m) => m.anexos.length === 0), true);
+  assert.doesNotMatch(mensagensTroca.find((m) => m.para === "carla@example.test" && m.canal === "TEAMS").corpoHtml, /Bruno/);
+  assert.doesNotMatch(mensagensTroca.find((m) => m.para === "carla@example.test" && m.canal === "EMAIL").corpoHtml, /Bruno/);
+
+  const trocaConfirmada = { ...troca, status: "CONFIRMADO" };
+  const notificacoesTrocaConfirmada = app.prepararNotificacoesAudiencia({
+    evento: "EDITAR_AUDIENCIA", antes: atual, depois: trocaConfirmada,
+    camposAlterados: ["entrevistador", "emailEntrevistador", "status"]
+  });
+  const mensagemNovaEntrevistadora = notificacoesTrocaConfirmada.find((m) => m.para === "carla@example.test");
+  assert.equal(notificacoesTrocaConfirmada.some((m) => m.canal === "TEAMS"), false);
+  assert.equal(mensagemNovaEntrevistadora.anexos.length, 2);
+  assert.doesNotMatch(mensagemNovaEntrevistadora.corpoHtml, /Bruno/);
+  assert.doesNotMatch(mensagemNovaEntrevistadora.anexos[0].conteudoHtml, /Bruno/);
 
   const atualizacaoConfirmada = app.prepararNotificacoesAudiencia({
     evento: "EDITAR_AUDIENCIA", antes: confirmado,
