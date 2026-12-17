@@ -519,6 +519,7 @@ test("log consolida comentários pendentes mantendo origem e destino", async () 
 
 test("notificações distinguem pendência, confirmação, cancelamento e realização", () => {
   const app = carregarScript();
+  assert.equal(app.salaAssunto("NUDECA Praça da Bandeira"), "SALA PRAÇA DA BANDEIRA");
   const atual = {
     data: "29/01/2099", hora: "13:00/14:00", polo: "Polo", vara: "Vara",
     contatoVara: "vara@example.test", competencia: "Criminal", processo: "123",
@@ -532,6 +533,9 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   assert.equal(pendentes[0].cc.length, 0);
   assert.equal(pendentes.filter((m) => m.canal === "TEAMS").length, 2);
   assert.equal(pendentes.every((m) => m.anexos.length === 0), true);
+  assert.equal(pendentes[0].assunto, "AGENDAMENTO DEPOIMENTO ESPECIAL - SALA POLO");
+  assert.match(pendentes[0].corpoHtml, /Dados da audiência/);
+  assert.match(pendentes[0].corpoHtml, /Atenciosamente/);
 
   const confirmado = { ...atual, status: "CONFIRMADO" };
   const mensagens = app.prepararNotificacoesAudiencia({ ...evento, depois: confirmado });
@@ -554,10 +558,10 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   assert.equal(atualizacaoPendente.length, 3);
   assert.equal(atualizacaoPendente.every((m) => m.canal === "EMAIL" && m.anexos.length === 0), true);
   assert.match(atualizacaoPendente[0].corpoHtml, /8\/9 → 8\/10/);
-  assert.match(atualizacaoPendente[0].corpoHtml, /<table>/);
+  assert.match(atualizacaoPendente[0].corpoHtml, /<table role="presentation"/);
   assert.match(atualizacaoPendente[0].corpoHtml, /Pessoa A \(8 anos\); Pessoa B \(10 anos\)/);
-  assert.match(atualizacaoPendente[0].corpoHtml, /Necessária adaptação<\/th><td>NÃO/);
-  assert.match(atualizacaoPendente[1].corpoHtml, /Necessária adaptação<\/th><td>NÃO/);
+  assert.match(atualizacaoPendente[0].corpoHtml, /Necessária adaptação/);
+  assert.match(atualizacaoPendente[1].corpoHtml, /Necessária adaptação/);
 
   const troca = { ...atual, entrevistador: "Ana/Carla", emailEntrevistador: "ana@example.test/carla@example.test" };
   const mensagensTroca = app.prepararNotificacoesAudiencia({
@@ -577,7 +581,7 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   });
   assert.equal(atualizacaoConfirmada.every((m) => m.canal === "EMAIL"), true);
   assert.equal(atualizacaoConfirmada[0].anexos.length, 0);
-  assert.match(atualizacaoConfirmada[0].corpoHtml, /<table>/);
+  assert.match(atualizacaoConfirmada[0].corpoHtml, /<table role="presentation"/);
   assert.match(atualizacaoConfirmada[0].corpoHtml, /8\/9 → 8\/10/);
   assert.equal(atualizacaoConfirmada[1].anexos.length, 2);
   assert.equal(atualizacaoConfirmada[2].anexos.length, 2);

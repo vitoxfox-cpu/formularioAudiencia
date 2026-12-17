@@ -2813,9 +2813,38 @@ function tabelaDadosAudiencia(estado) {
     ["Processo", estado.processo], ["Vítima(s)", vitimas], ["Quantidade de vítimas", nomes.length],
     ["Entrevistador(es)", estado.entrevistador]
   ];
-  return "<table>" + campos.map(function (campo) {
-    return "<tr><th align=\"left\">" + escaparHtml(campo[0]) + "</th><td>" + escaparHtml(campo[1]) + "</td></tr>";
-  }).join("") + "</table>";
+  return "<table role=\"presentation\" cellpadding=\"6\" cellspacing=\"0\" border=\"0\" " +
+    "style=\"width:100%;max-width:680px;border-collapse:collapse;font-family:Calibri,Arial,sans-serif;font-size:11pt;border:1px solid #c8d1dc\">" +
+    campos.map(function (campo) {
+      return "<tr>" +
+        "<th align=\"left\" valign=\"top\" style=\"width:180px;padding:7px 8px;border-bottom:1px solid #d9e1e8;background:#eef3f8;color:#17375e\">" +
+        escaparHtml(campo[0]) + "</th>" +
+        "<td valign=\"top\" style=\"padding:7px 8px;border-bottom:1px solid #d9e1e8;color:#000\">" +
+        escaparHtml(campo[1]) + "</td></tr>";
+    }).join("") + "</table>";
+}
+
+function salaAssunto(polo) {
+  var sala = String(polo || "").trim().replace(/^NUDECA\s+/i, "").trim();
+  return sala ? "SALA " + sala.toUpperCase() : "NUDECA";
+}
+
+function corpoEmailHtml(greeting, introducaoTexto, resumoTexto, tabelaTexto, observacoesTexto) {
+  return "<div style=\"font-family:Calibri,Arial,sans-serif;font-size:11pt;line-height:1.45;color:#1f1f1f\">" +
+    "<p style=\"margin:0 0 12px\">" + greeting + "</p>" +
+    "<p style=\"margin:0 0 12px\">" + introducaoTexto + "</p>" +
+    (resumoTexto || "") +
+    (tabelaTexto ? "<p style=\"margin:12px 0 6px\"><strong>Dados da audiência</strong></p>" + tabelaTexto : "") +
+    (observacoesTexto ? "<div style=\"margin-top:14px\">" + observacoesTexto + "</div>" : "") +
+    "<p style=\"margin:16px 0 0\"><strong>Atenciosamente,</strong></p>" +
+    "<p style=\"margin:6px 0 0\"><strong>Serviço de Apoio ao Núcleo de Depoimento Especial de Crianças e Adolescentes Vítimas ou Testemunhas de Violência — SEADE</strong><br>" +
+    "Divisão de Apoio Técnico Interdisciplinar — DIATI<br>" +
+    "Diretoria Geral de Apoio à CGJ — DGAPO<br>" +
+    "Corregedoria-Geral da Justiça<br>" +
+    "Poder Judiciário do Estado do Rio de Janeiro<br>" +
+    "Telefone: (21) 3133-3192 / (21) 3133-4416<br>" +
+    "E-mail: nudeca@tjrj.jus.br</p>" +
+    "</div>";
 }
 
 function fichaConsentimentoHtml(estado, vitima, entrevistadorFicha) {
@@ -2908,8 +2937,12 @@ function prepararNotificacoesAudiencia(evento) {
   var saida = status === "CANCELADO" || status === "NÃO REALIZADO";
   var tabela = tabelaDadosAudiencia(atual);
   var mensagens = [];
-  var assunto = (saida ? "DEPOIMENTO ESPECIAL SAIU DE PAUTA" :
-    (criacao ? "AGENDAMENTO DEPOIMENTO ESPECIAL" : "ATUALIZAÇÃO DE DEPOIMENTO ESPECIAL")) + " - SALA " + atual.polo;
+  var sala = salaAssunto(atual.polo);
+  var assunto = saida
+    ? "DEPOIMENTO ESPECIAL SAIU DE PAUTA - " + sala
+    : criacao
+      ? "AGENDAMENTO DEPOIMENTO ESPECIAL - " + sala
+      : "ATUALIZAÇÃO DE DEPOIMENTO ESPECIAL - " + sala;
   var resumo = "";
   if (!criacao && anterior) {
     var rotulos = { data: "Data", hora: "Horário", polo: "Polo", vara: "Vara", contatoVara: "Contato da Vara",
@@ -2933,20 +2966,42 @@ function prepararNotificacoesAudiencia(evento) {
   if (criacao) {
     var horarios = String(atual.hora || "").split("/");
     if (horarios.length !== 2) throw new Error("Horário da audiência inválido.");
-    orientacoesVara = "<p>A audiência está marcada para as " + escaparHtml(horarios[1]) +
-      "; solicitamos o comparecimento para recepção às " + escaparHtml(horarios[0]) + ".</p>" +
+    orientacoesVara = "<p>A audiência está marcada para as <strong>" + escaparHtml(horarios[1]) +
+      "</strong>; solicitamos o comparecimento para recepção às <strong>" + escaparHtml(horarios[0]) + "</strong>.</p>" +
       "<p>Nossa equipe realizará a leitura dos autos para verificar a viabilidade técnica do depoimento especial. " +
-      "Posteriormente, informaremos sua confirmação ou contraindicação.</p>" +
-      "<p>Solicitamos também o agendamento no DCP, quando aplicável. Se o processo for PJe, desconsidere esta informação.</p>";
+      "<strong>Em até 15 dias antes da oitiva, enviaremos novo email confirmando ou contraindicando o DE.</strong></p>" +
+      "<p>Solicitamos também o agendamento no DCP, quando aplicável. Caso o processo tramite no PJe, desconsidere esta informação.</p>";
   }
+  var introducaoVara = status === "CONFIRMADO" && criacao
+    ? "Confirmamos o agendamento do depoimento especial."
+    : (criacao
+      ? (status === "PENDENTE"
+        ? "Informamos o agendamento do depoimento especial. A definição do entrevistador permanece pendente."
+        : "Informamos o agendamento do depoimento especial.")
+      : introducao.replace(/<\/p>\s*<p>/g, " ").replace(/<[^>]*>/g, "").trim());
   adicionar("EMAIL", atual.contatoVara, criacao && status === "CONFIRMADO" ? atuais.map(function (p) { return p.email; }) : [],
-    assunto, "<p>Prezados(as),</p>" + introducao + resumo + tabela + orientacoesVara, []);
+    assunto,
+    corpoEmailHtml(
+      "Prezados(as),",
+      introducaoVara,
+      resumo,
+      tabela,
+      orientacoesVara || (saida
+        ? "<p><strong>Status e motivo:</strong> " + escaparHtml(atual.status) + ".</p>"
+        : "")
+    ),
+    []);
 
   removidos.forEach(function (pessoa) {
-    adicionar("EMAIL", pessoa.email, [], "DEPOIMENTO ESPECIAL SAIU DE PAUTA - SALA " + anterior.polo,
-      "<p>Prezado(a) " + escaparHtml(pessoa.nome) + ",</p><p>O depoimento especial saiu de sua pauta.</p>" +
-        (saida ? "<p>Status e motivo: " + escaparHtml(atual.status) + ".</p>" : "") +
-        tabelaDadosAudiencia(anterior), []);
+    adicionar("EMAIL", pessoa.email, [], "DEPOIMENTO ESPECIAL SAIU DE PAUTA - " + salaAssunto(anterior.polo),
+      corpoEmailHtml(
+        "Prezado(a) " + escaparHtml(pessoa.nome) + ",",
+        "O depoimento especial saiu de sua pauta.",
+        "",
+        tabelaDadosAudiencia(anterior),
+        saida ? "<p><strong>Status e motivo:</strong> " + escaparHtml(atual.status) + ".</p>" : ""
+      ),
+      []);
   });
   atuais.forEach(function (pessoa) {
     var outros = atuais.filter(function (item) { return item.nome !== pessoa.nome; }).map(function (item) { return item.nome; });
@@ -2966,10 +3021,29 @@ function prepararNotificacoesAudiencia(evento) {
       });
     }
     var introducaoIndividual = foiAdicionado && !saida
-      ? "<p>Você foi " + (status === "CONFIRMADO" ? "alocado(a)" : "indicado(a)") + " para este depoimento especial.</p>"
-      : introducao;
-    if (foiAdicionado && status === "PENDENTE") introducaoIndividual += "<p>Sua participação depende de confirmação.</p>";
-    adicionar("EMAIL", pessoa.email, [], assunto, saudacao + introducaoIndividual + companhia + resumo + tabela, anexos);
+      ? "Você foi " + (status === "CONFIRMADO" ? "alocado(a)" : "indicado(a)") + " para este depoimento especial."
+      : (status === "CONFIRMADO" && criacao
+        ? "Confirmamos sua participação neste depoimento especial."
+        : status === "PENDENTE" && criacao
+          ? "Informamos o agendamento do depoimento especial. Sua participação permanece pendente de confirmação."
+          : introducao.replace(/<\/p>\s*<p>/g, " ").replace(/<[^>]*>/g, "").trim());
+    if (foiAdicionado && status === "PENDENTE") {
+      introducaoIndividual += " Sua participação depende de confirmação.";
+    }
+    adicionar(
+      "EMAIL",
+      pessoa.email,
+      [],
+      assunto,
+      corpoEmailHtml(
+        "Prezado(a) " + escaparHtml(pessoa.nome) + ",",
+        introducaoIndividual,
+        resumo,
+        tabela,
+        (companhia || "") + (criacao && status === "CONFIRMADO" ? orientacoesVara : "")
+      ),
+      anexos
+    );
   });
   return mensagens;
 }
