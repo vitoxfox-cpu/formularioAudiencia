@@ -2809,6 +2809,7 @@ function tabelaDadosAudiencia(estado) {
   var campos = [
     ["Data", estado.data], ["Dia da semana", diaSemana], ["Horário", estado.hora],
     ["Polo", estado.polo], ["Vara", estado.vara], ["Competência", estado.competencia],
+    ["Necessária adaptação", estado.adaptacao],
     ["Processo", estado.processo], ["Vítima(s)", vitimas], ["Quantidade de vítimas", nomes.length],
     ["Entrevistador(es)", estado.entrevistador]
   ];
@@ -2939,7 +2940,7 @@ function prepararNotificacoesAudiencia(evento) {
       "<p>Solicitamos também o agendamento no DCP, quando aplicável. Se o processo for PJe, desconsidere esta informação.</p>";
   }
   adicionar("EMAIL", atual.contatoVara, criacao && status === "CONFIRMADO" ? atuais.map(function (p) { return p.email; }) : [],
-    assunto, "<p>Prezados(as),</p>" + introducao + resumo + (criacao || saida ? tabela : "") + orientacoesVara, []);
+    assunto, "<p>Prezados(as),</p>" + introducao + resumo + tabela + orientacoesVara, []);
 
   removidos.forEach(function (pessoa) {
     adicionar("EMAIL", pessoa.email, [], "DEPOIMENTO ESPECIAL SAIU DE PAUTA - SALA " + anterior.polo,
