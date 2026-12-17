@@ -541,9 +541,11 @@ test("notificações distinguem pendência, confirmação, cancelamento e realiz
   assert.match(mensagens[1].corpoHtml, /Bruno/);
   assert.match(mensagens[1].anexos[0].conteudoHtml, /Pessoa A/);
   assert.doesNotMatch(mensagens[1].anexos[0].conteudoHtml, /Pessoa B/);
-  assert.match(mensagens[1].anexos[0].conteudoHtml, /ENTREVISTADOR\(A\): Ana/);
-  assert.match(mensagens[2].anexos[0].conteudoHtml, /ENTREVISTADOR\(A\): Bruno/);
+  assert.match(mensagens[1].anexos[0].conteudoHtml, /ENTREVISTADOR \(A\): Ana/);
+  assert.match(mensagens[2].anexos[0].conteudoHtml, /ENTREVISTADOR \(A\): Bruno/);
   assert.match(mensagens[1].anexos[0].conteudoHtml, /onload="window\.print\(\)"/);
+  assert.match(mensagens[1].anexos[0].conteudoHtml, /logotipo%20tribunal\.png/);
+  assert.match(mensagens[1].anexos[0].conteudoHtml, /CIDADE POLO, 29 de janeiro de 2099/);
 
   const idadeAlterada = { ...atual, idades: "8/10" };
   const atualizacaoPendente = app.prepararNotificacoesAudiencia({

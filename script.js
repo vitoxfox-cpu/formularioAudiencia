@@ -2818,33 +2818,70 @@ function tabelaDadosAudiencia(estado) {
 }
 
 function fichaConsentimentoHtml(estado, vitima, entrevistadorFicha) {
-  var campos = [
-    ["PROCESSO", estado.processo], ["DATA", estado.data], ["HORÁRIO", estado.hora],
-    ["ENTREVISTADOR(A)", entrevistadorFicha], ["JUIZ", ""], ["VARA", estado.vara],
-    ["CRIANÇA OU ADOLESCENTE", vitima], ["AUDIÊNCIA REALIZADA", "(  ) Sim   (  ) Não"],
-    ["HORÁRIO DO INÍCIO", "______________   HORÁRIO DO TÉRMINO: ______________"],
-    ["Se não foi realizada, o motivo", "_____________________________________"]
+  var partesData = String(estado.data || "").split("/");
+  var meses = [
+    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
+    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"
   ];
-  var linhas = campos.map(function (campo) {
-    return "<tr><td>" + escaparHtml(campo[0]) + ": " + escaparHtml(campo[1]) + "</td></tr>";
+  var dataDocumento = partesData.length === 3 && Number(partesData[1]) >= 1 && Number(partesData[1]) <= 12
+    ? Number(partesData[0]) + " de " + meses[Number(partesData[1]) - 1] + " de " + partesData[2]
+    : escaparHtml(estado.data);
+  var logo = "https://raw.githubusercontent.com/vitoxfox-cpu/formularioAudiencia/main/logotipo%20tribunal.png";
+  var linhas = [
+    ["PROCESSO", estado.processo],
+    ["DATA", estado.data],
+    ["HORÁRIO", estado.hora],
+    ["ENTREVISTADOR (A)", entrevistadorFicha],
+    ["JUIZ", ""],
+    ["VARA", estado.vara],
+    ["CRIANÇA OU ADOLESCENTE", vitima],
+    ["AUDIÊNCIA REALIZADA", "(     ) Sim       (     ) Não"],
+    ["HORÁRIO DO INÍCIO", "______________ HORÁRIO DO TÉRMINO: ______________"],
+    ["Se não foi realizada, o motivo", "_____________________________________"]
+  ].map(function (campo) {
+    return "<tr><td><p class=\"Cabealhouser\" style=\"font-size:13pt\">" +
+      escaparHtml(campo[0]) + ": " + escaparHtml(campo[1]) +
+      "</p></td></tr>";
   }).join("");
-  return "<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\"><title>Termo de consentimento</title>" +
-    "<style>body{font:12pt Calibri,Arial,sans-serif;margin:1.5cm}table{border-collapse:collapse;width:100%}" +
-    "td{border:1px solid #000;padding:5px}p{text-align:justify}.centro{text-align:center}.assinatura{margin-top:2em}</style>" +
-    "</head><body onload=\"window.print()\"><strong>PODER JUDICIÁRIO DO ESTADO DO RIO DE JANEIRO<br>Corregedoria-Geral da Justiça<br>" +
-    "Diretoria Geral de Apoio à CGJ – DGAPO<br>Divisão de Apoio Técnico Interdisciplinar – DIATI<br>" +
-    "Serviço de Apoio ao Núcleo de Depoimento Especial de Crianças e Adolescentes Vítimas ou Testemunhas de Violência – SEADE</strong>" +
-    "<br><br><table>" + linhas + "</table><h3 class=\"centro\">TERMO DE CONSENTIMENTO</h3>" +
-    "<p>Tendo em vista que o Art. 16 da Resolução 299/2019 do Conselho Nacional de Justiça (CNJ) dispõe que " +
-    "“<u>a utilização de imagens de depoimentos para efeito de capacitação é condicionada à autorização pela criança e/ou adolescente e seu responsável e pela autoridade judicial competente</u>”, " +
-    "autorizamos que a entrevista realizada em audiência de Depoimento Especial com a criança/adolescente <strong>" +
-    escaparHtml(vitima) + "</strong>, seja assistida em atividades de supervisão e capacitação dos servidores que atuam como " +
-    "Entrevistadores no Depoimento Especial de Crianças e Adolescentes, mediante o devido sigilo.</p>" +
-    "<p class=\"centro\">______________________________, ______ de __________________ de __________.</p>" +
-    "<p class=\"centro assinatura\">________________________________________<br>Assinatura da Criança/Adolescente</p>" +
-    "<p class=\"centro assinatura\">________________________________________<br>Assinatura do Responsável</p>" +
-    "<p class=\"centro assinatura\">________________________________________<br>Assinatura do Magistrado</p>" +
-    "<p class=\"centro\">Telefone: (21) 3133-3192 e (21) 3133-4416<br>E-mail: nudeca@tjrj.jus.br</p></body></html>";
+
+  return "<!DOCTYPE html><html lang=\"pt-BR\"><head>" +
+    "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">" +
+    "<meta charset=\"utf-8\"><title>Termo de consentimento</title>" +
+    "<style>" +
+    "body{line-height:107%;font-family:Calibri,Arial,sans-serif;font-size:11pt;color:#000}" +
+    "p{margin:0 0 8pt}.cabecalho{width:484.95pt;margin-bottom:0;border-collapse:collapse}" +
+    ".cabecalho td{padding:0;vertical-align:top}.cabecalho .logo{width:85.3pt}" +
+    ".cabecalho .texto{width:399.65pt}.cabecalho p{margin:0;line-height:115%;font-size:12pt;font-weight:bold}" +
+    ".azul{color:#17375e}.dados{width:430.5pt;margin:0;border:0.75pt solid #000;border-collapse:collapse}" +
+    ".dados td{padding:0 5.03pt;vertical-align:top;border-bottom:0.75pt solid #000}" +
+    ".dados p{margin:0;line-height:115%}.titulo{text-align:center;margin:14pt 0;font-weight:bold}" +
+    ".texto-termo{text-align:justify;text-indent:35.45pt;font-size:12pt}" +
+    ".centro{text-align:center}.assinatura{margin-top:24pt}.rodape{text-align:center;font-family:Arial,sans-serif;font-size:10pt;color:#244061}" +
+    "img{max-width:100%;height:auto}" +
+    "@media print{body{margin:1.5cm;padding:0;background:#fff;font-size:11pt}" +
+    "table,tr,td{page-break-inside:avoid;page-break-after:avoid}td{background:#fff!important}" +
+    "a{text-decoration:none;color:#000}a[href]:after{content:none}}" +
+    "@media(max-width:900px){.cabecalho,.dados{width:100%}.cabecalho .logo,.cabecalho .texto{width:auto}.dados td{padding:8px}}" +
+    "</style></head><body onload=\"window.print()\">" +
+    "<table class=\"cabecalho\"><tr>" +
+    "<td class=\"logo\"><p><img src=\"" + logo + "\" width=\"97\" height=\"100\" alt=\"Logotipo do Tribunal\"></p></td>" +
+    "<td class=\"texto\">" +
+    "<p>PODER JUDICIÁRIO DO ESTADO DO RIO DE JANEIRO</p>" +
+    "<p>Corregedoria-Geral da Justiça</p>" +
+    "<p class=\"azul\">Diretoria Geral de Apoio à CGJ – DGAPO</p>" +
+    "<p class=\"azul\">Divisão de Apoio Técnico Interdisciplinar – DIATI</p>" +
+    "<p class=\"azul\">Serviço de Apoio ao Núcleo de Depoimento Especial de Crianças e Adolescentes Vítimas ou Testemunhas de Violência – SEADE</p>" +
+    "</td></tr></table>" +
+    "<p>&nbsp;</p><table class=\"dados\">" + linhas + "</table>" +
+    "<p class=\"titulo\"><em>TERMO DE CONSENTIMENTO</em></p>" +
+    "<p class=\"texto-termo\">Tendo em vista que o Art. 16 da Resolução 299/2019 do Conselho Nacional de Justiça (CNJ) dispõe que “<u>a utilização de imagens de depoimentos para efeito de capacitação é condicionada à autorização pela criança e/ou adolescente e seu responsável e pela autoridade judicial competente</u>”, autorizamos que a entrevista realizada em audiência de Depoimento Especial com a criança/adolescente <strong>" +
+    escaparHtml(vitima) + "</strong>, seja assistida em atividades de supervisão e capacitação dos servidores que atuam como Entrevistadores no Depoimento Especial de Crianças e Adolescentes, mediante o devido sigilo.</p>" +
+    "<p class=\"centro\" style=\"margin-top:18pt\">CIDADE " + escaparHtml(estado.polo).toUpperCase() + ", " + dataDocumento + ".</p>" +
+    "<p class=\"centro assinatura\"><strong>________________________________________</strong><br>Assinatura da Criança/Adolescente</p>" +
+    "<p class=\"centro assinatura\"><strong>________________________________________</strong><br>Assinatura do Responsável</p>" +
+    "<p class=\"centro assinatura\"><strong>________________________________________</strong><br>Assinatura do Magistrado</p>" +
+    "<p class=\"rodape\" style=\"margin-top:24pt\"><strong>Telefone: (21) 3133-3192 e (21) 3133-4416</strong><br>" +
+    "<strong>E-mail: nudeca@tjrj.jus.br</strong></p></body></html>";
 }
 
 function prepararNotificacoesAudiencia(evento) {
